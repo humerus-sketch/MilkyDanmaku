@@ -15,7 +15,9 @@ from ..config import AppConfig
 from ..models import KIND_DANMAKU, KIND_SUPER_CHAT, DanmakuMessage
 from .avatar import AvatarLoader
 from .badge import draw_guard_fx
-from .renderer import NATIVE_EMOTE_KEY, VisualItem, draw_paid_effect, paid_effect_duration, render_item
+from .renderer import (
+    GIFT_ICON_KEY, NATIVE_EMOTE_KEY, VisualItem, draw_paid_effect, paid_effect_duration, render_item,
+)
 
 # 大航海牌与付费条目动效共用刷新节拍（≈30fps）。
 FX_FRAME_MS = 33
@@ -110,6 +112,7 @@ class DanmakuView(QWidget):
         self._sc_expiry_timer.setSingleShot(True)
         self._sc_expiry_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._sc_expiry_timer.timeout.connect(self._expire_super_chats)
+        self._sc_repaint_at = 0.0
 
         # 新弹幕淡入时钟：只要有条目还在 0.45s 淡入期内就跑，走完自动停
         self._fade_timer = QTimer(self)
@@ -227,6 +230,7 @@ class DanmakuView(QWidget):
         self._pending_backfill.clear()
         self._drain_timer.stop()
         self._sc_expiry_timer.stop()
+        self._sc_repaint_at = 0.0
         self._anim.stop()
         self._fade_timer.stop()
         self._shift = 0.0
@@ -249,6 +253,9 @@ class DanmakuView(QWidget):
     def _expire_super_chats(self) -> None:
         now = time.monotonic()
         self._remove_sc_items(lambda msg: _sc_expired(msg, now))
+        if self._sc_repaint_at and self._sc_repaint_at <= now:
+            self._sc_repaint_at = 0.0
+            self._request_repaint()
         self._sync_sc_expiry()
 
     def _sync_sc_expiry(self) -> None:
@@ -259,8 +266,16 @@ class DanmakuView(QWidget):
         )
         if deadline is None:
             self._sc_expiry_timer.stop()
+            self._sc_repaint_at = 0.0
             return
-        delay_ms = min(MAX_TIMER_INTERVAL_MS, (deadline - time.monotonic()) * 1000)
+        now = time.monotonic()
+        if self._is_displayed() and any(item.sc_countdown is not None for item in self._items):
+            if not self._sc_repaint_at:
+                self._sc_repaint_at = now + 1.0
+            deadline = min(deadline, self._sc_repaint_at)
+        else:
+            self._sc_repaint_at = 0.0
+        delay_ms = min(MAX_TIMER_INTERVAL_MS, (deadline - now) * 1000)
         self._sc_expiry_timer.start(max(1, math.ceil(delay_ms)))
 
     def _remove_sc_items(self, should_remove: Callable[[DanmakuMessage], bool]) -> None:
@@ -361,10 +376,13 @@ class DanmakuView(QWidget):
         if not self._drain_timer.isActive():
             self._drain_timer.start()
 
-    def backfill_chat(self, messages: tuple[DanmakuMessage, ...]) -> None:
-        """排队补回同场普通弹幕，使用实时消息以外的少量绘制预算。"""
+    def backfill_chat(self, messages: tuple[DanmakuMessage, ...]) -> bool:
+        """排队补回同场普通弹幕，返回是否超过本地显示上限。"""
+        if not messages:
+            return False
         known_ids, known_keys = self._known_messages()
         known_ids.update(msg.msg_id for msg in self._pending_backfill.values())
+        added = False
         for msg in messages:
             key = _chat_key(msg)
             if key is None or key in known_keys or key in self._pending_backfill:
@@ -373,6 +391,8 @@ class DanmakuView(QWidget):
                 continue
             self._pending_backfill[key] = msg
             known_ids.add(msg.msg_id)
+            added = True
+        truncated = added and len(self._pending_backfill) > self._backfill_limit()
         if len(self._pending_backfill) > MAX_PENDING_BACKFILL:
             keys = sorted(self._pending_backfill, key=lambda key: key[1])
             self._pending_backfill = {
@@ -380,6 +400,7 @@ class DanmakuView(QWidget):
             }
         if self._pending_backfill and self._is_displayed() and not self._drain_timer.isActive():
             self._drain_timer.start()
+        return truncated
 
     def _known_messages(self) -> tuple[set[str], set[tuple[str, int] | None]]:
         messages = self._pending + [item.msg for item in self._items]
@@ -419,6 +440,8 @@ class DanmakuView(QWidget):
             return
 
         self._trim()
+        if any(msg.sc_deadline is not None for msg in batch):
+            self._sync_sc_expiry()
         self._restore_scroll_anchor(anchor)
         if (
             first_height
@@ -681,6 +704,8 @@ class DanmakuView(QWidget):
                     painter.setOpacity(alpha)
                     x = view_width - margin - item_w if right_align else margin
                     painter.drawPixmap(QPointF(x, top), pixmap)
+                    if item.sc_countdown is not None:
+                        item.sc_countdown.draw(painter, x, top, item_w, now)
                     if ap.paid_entry_effect and paid_effects < MAX_VISIBLE_PAID_EFFECTS:
                         duration = paid_effect_duration(item.msg)
                         if 0.0 <= age < duration:
@@ -730,6 +755,7 @@ class DanmakuView(QWidget):
     def _sync_window_visibility(self) -> None:
         self._sync_fade()
         self._sync_fx()
+        self._sync_sc_expiry()
         if self._is_displayed():
             has_work = self._pending or self._pending_backfill or self._asset_refresh_ids
             if has_work and not self._drain_timer.isActive():
@@ -765,10 +791,16 @@ class DanmakuView(QWidget):
             return None
 
     def _emote_pixmaps(self, msg: DanmakuMessage) -> dict[str, QPixmap]:
-        """取出已下载的表情图；没下完的会在这里触发下载，本次先按文字渲染。"""
-        if self._emotes is None or not self._cfg.appearance.show_emotes:
+        """取出缓存中的礼物图和表情图，缺图时先显示文字。"""
+        if self._emotes is None:
             return {}
         pixmaps: dict[str, QPixmap] = {}
+        if msg.gift_icon_url:
+            pixmap = self._emotes.get(msg.gift_icon_url)
+            if pixmap is not None and not pixmap.isNull():
+                pixmaps[GIFT_ICON_KEY] = pixmap
+        if not self._cfg.appearance.show_emotes:
+            return pixmaps
         for key, emote in msg.emotes.items():
             pixmap = self._emotes.get(emote.url)
             if pixmap is not None and not pixmap.isNull():
@@ -917,6 +949,7 @@ class DanmakuView(QWidget):
         self._scroll = min(self._scroll, self._max_scroll())
         self._sync_fade()
         self._sync_fx()
+        self._sync_sc_expiry()
         self._request_repaint()
 
     def _on_avatar_loaded(self, url: str, pixmap: QPixmap) -> None:
@@ -926,17 +959,18 @@ class DanmakuView(QWidget):
         self._schedule_asset_refresh()
 
     def _on_emote_loaded(self, url: str, pixmap: QPixmap) -> None:
-        """表情图到位后，让两窗刷新使用该图片的条目。"""
-        if pixmap.isNull() or not self._cfg.appearance.show_emotes:
+        """礼物图或表情图到位后，按既有绘制预算补图。"""
+        if pixmap.isNull():
             return
-        native_hits: list[int] = []
+        show_emotes = self._cfg.appearance.show_emotes
+        direct_hits: list[int] = []
         inline_hits: list[int] = []
         for index, item in enumerate(self._items):
-            if item.msg.emoji_img_url == url:
-                native_hits.append(index)
-            elif any(emote.url == url for emote in item.msg.emotes.values()):
+            if item.msg.gift_icon_url == url or (show_emotes and item.msg.emoji_img_url == url):
+                direct_hits.append(index)
+            elif show_emotes and any(emote.url == url for emote in item.msg.emotes.values()):
                 inline_hits.append(index)
-        for index in native_hits + inline_hits[-MAX_REPAINT_ON_ASSET:]:
+        for index in direct_hits + inline_hits[-MAX_REPAINT_ON_ASSET:]:
             self._asset_refresh_ids.add(self._items[index].msg.msg_id)
         self._schedule_asset_refresh()
 

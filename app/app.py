@@ -157,6 +157,7 @@ class MilkyApplication(QObject):
                 self._set_status(key)
 
     def clear_danmaku(self) -> None:
+        self.feed.discard_backfill()
         self.overlay.clear()
         self.overlay.show_toast(tr("status.cleared"), 1200)
 
@@ -178,7 +179,9 @@ class MilkyApplication(QObject):
             msg for msg in batch.messages
             if msg.instance_id == batch.instance_id and self._should_show(msg)
         )
-        self.overlay.view.backfill_chat(messages)
+        locally_truncated = self.overlay.view.backfill_chat(messages)
+        if batch.truncated or locally_truncated:
+            self.overlay.show_toast(tr("status.backfill_truncated"), 3400)
 
     def _on_sc_deleted(self, event: SuperChatDeletion) -> None:
         if self._quitting or event.instance_id != self._feed_instance_id:

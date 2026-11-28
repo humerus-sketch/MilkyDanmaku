@@ -129,6 +129,7 @@ def build_sample_messages(target: str) -> list[DanmakuMessage]:
     # 总督（guard_level=1）：金色大航海牌 + 三层流光 / 双环 / 金芒特效
     result.append(DanmakuMessage(kind=KIND_SUPER_CHAT, uid=2002, username=str(len(result)),
                                  content=content, sc_price=price, sc_time=seconds,
+                                 sc_deadline=time.monotonic() + seconds,
                                  timestamp=now, translated=translated, translate_state=2,
                                  trans_lang="ja",
                                  user_level=45, medal_name="Milu喵", medal_level=52,

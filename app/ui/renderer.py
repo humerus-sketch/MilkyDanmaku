@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import time
+from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -44,6 +45,7 @@ from .theme import (
 
 
 NATIVE_EMOTE_KEY = "[原生表情]"
+GIFT_ICON_KEY = "[礼物图标]"
 _LIGHT_BUBBLE_LEVEL = 176
 _LIGHT_BUBBLE_BODY = "#192946"
 _LIGHT_BUBBLE_SECONDARY = "#25385F"
@@ -123,6 +125,46 @@ def trans_windows(lang: str) -> tuple[str, ...]:
     return ("stream",) if lang.startswith("zh") else ("main",)
 
 
+def _sc_clock_text(seconds: int, compact: bool) -> str:
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    clock = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+    return clock if compact else tr("tpl.sc_remaining", time=clock)
+
+
+@dataclass(frozen=True, slots=True)
+class ScCountdown:
+    deadline: float
+    font: QFont
+    color: QColor
+    width: float
+    top: float
+    header_height: float
+    right_padding: float
+    compact: bool
+
+    def draw(self, painter: QPainter, x: float, y: float, item_width: float, now: float) -> None:
+        remaining = math.ceil(self.deadline - now)
+        if remaining <= 0:
+            return
+        height = min(self.header_height, float(self.font.pixelSize()) + 8.0)
+        rect = QRectF(
+            x + item_width - self.right_padding - self.width,
+            y + self.top + (self.header_height - height) / 2.0,
+            self.width, height,
+        )
+        painter.save()
+        try:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(22, 26, 38, 218))
+            painter.drawRoundedRect(rect, height / 2.0, height / 2.0)
+            painter.setFont(self.font)
+            painter.setPen(self.color)
+            painter.drawText(rect, int(Qt.AlignCenter), _sc_clock_text(remaining, self.compact))
+        finally:
+            painter.restore()
+
+
 ItemVariant = tuple[QPixmap, float, float, QRectF | None]
 PaintedVariant = tuple[ItemVariant, TransLayout | None]
 
@@ -144,6 +186,7 @@ class VisualItem:
         "bare_width",
         "bare_fx_rect",
         "_window_variants",
+        "sc_countdown",
     )
 
     def __init__(
@@ -160,6 +203,7 @@ class VisualItem:
         bare_width: float | None = None,
         bare_fx_rect: QRectF | None = None,
         window_variants: dict[str, PaintedVariant] | None = None,
+        sc_countdown: ScCountdown | None = None,
     ):
         self.msg = msg
         self.pixmap = pixmap
@@ -170,6 +214,7 @@ class VisualItem:
         self.born = time.monotonic()
         self.trans_windows = tuple(trans_windows)
         self._window_variants = window_variants
+        self.sc_countdown = sc_countdown
         self.bare_pixmap = bare_pixmap if bare_pixmap is not None else pixmap
         self.bare_height = float(height if bare_height is None else bare_height)
         self.bare_width = float(width if bare_width is None else bare_width)
@@ -211,6 +256,8 @@ class VisualItem:
 
 
 def badge_text(msg: DanmakuMessage) -> str:
+    if msg.kind == KIND_SUPER_CHAT and msg.sc_price > 0 and math.isfinite(msg.sc_price):
+        return tr("tpl.sc_price", kind="SC", price=_fmt_price(msg.sc_price))
     mapping = {
         KIND_GIFT: "kind.gift",
         KIND_SUPER_CHAT: "kind.sc",
@@ -304,7 +351,10 @@ def render_item(
     ap = cfg.appearance
     max_width = max(80, int(max_width))
     dpr = max(1.0, float(dpr))
-    emote_pixmaps = (emote_pixmaps or {}) if ap.show_emotes else {}
+    emote_pixmaps = emote_pixmaps or {}
+    gift_icon = emote_pixmaps.get(GIFT_ICON_KEY) if msg.kind == KIND_GIFT else None
+    if not ap.show_emotes:
+        emote_pixmaps = {}
 
     split = getattr(cfg.translation, "split_windows", True)
     translations = msg.translations
@@ -384,14 +434,31 @@ def render_item(
             box_pad_y = 19.0   # 顶部那条灰标题带要被让过去
     box_pad_x = min(box_pad_x, max(0.0, (text_width - 40.0) / 2.0))
     body_width = max(1.0, text_width - box_pad_x * 2.0)
-
-    badge = badge_text(msg)
-    pill_w = 0.0
-    if badge:
-        pill_w = QFontMetricsF(badge_font).horizontalAdvance(badge) + 12.0 + 6.0
+    gift_width = gift_height = gift_slot = 0.0
+    if gift_icon is not None and not gift_icon.isNull():
+        # 留出礼物图的实测宽度，并给并排正文留最低排版空间。
+        limit = min(34.0, ap.font_size * 1.15, body_width - 46.0)
+        if limit >= 8.0:
+            scale = limit / max(1, gift_icon.width(), gift_icon.height())
+            gift_width = gift_icon.width() * scale
+            gift_height = gift_icon.height() * scale
+            gift_slot = gift_width + 6.0
+            body_width -= gift_slot
 
     # ---- 头部 ----
     header_width = body_width if soft_bubble else text_width
+    badge = badge_text(msg)
+    badge_metrics = QFontMetricsF(badge_font)
+    if msg.kind == KIND_SUPER_CHAT and badge:
+        badge_width = max(1.0, header_width - 18.0)
+        if (
+            msg.sc_price > 0
+            and math.isfinite(msg.sc_price)
+            and badge_metrics.horizontalAdvance(badge) > badge_width
+        ):
+            badge = f"¥{_fmt_price(msg.sc_price)}"
+        badge = elide(badge, badge_font, badge_width)
+    pill_w = badge_metrics.horizontalAdvance(badge) + 18.0 if badge else 0.0
     header_height = 0.0
     name_block: TextBlock | None = None
     time_text = msg.time_text() if ap.show_time else ""
@@ -406,6 +473,33 @@ def render_item(
     show_head = bool(
         ap.show_username and msg.username and msg.kind not in (KIND_ENTER, KIND_SYSTEM)
     )
+    deadline = msg.sc_deadline if msg.kind == KIND_SUPER_CHAT else None
+    countdown_font = None
+    countdown_width = 0.0
+    countdown_slot = 0.0
+    compact_countdown = False
+    if deadline is not None and badge:
+        countdown_font = pick_font(max(8, ap.font_size * 0.62), cap=content_size)
+        metrics = QFontMetricsF(countdown_font)
+        digits = "0123456789"
+        widest = max(digits, key=metrics.horizontalAdvance)
+        digit_widths = str.maketrans(digits, widest * len(digits))
+        seconds = max(1, math.ceil(deadline - time.monotonic()))
+        available = header_width - pill_w - (40.0 if show_head else 0.0)
+        for compact in (False, True):
+            label = _sc_clock_text(seconds, compact).translate(digit_widths)
+            width = math.ceil(metrics.horizontalAdvance(label)) + 12.0
+            if width + 6.0 <= available:
+                countdown_width = width
+                countdown_slot = width + 6.0
+                compact_countdown = compact
+                break
+            if compact and width <= header_width:
+                # 同一行放不下时，另起一行放紧凑倒计时。
+                countdown_width = width
+                compact_countdown = True
+
+    header_width -= countdown_slot
     if show_head:
         if ap.show_user_level and msg.user_level > 0:
             level_w = measure_level(msg.user_level, ap.font_family, badge_h)
@@ -438,9 +532,25 @@ def render_item(
         )
     elif badge:
         header_height = float(badge_font.pixelSize()) + 8.0
-        used_width = max(used_width, pill_w + time_w)
+        used_width = max(used_width, pill_w + min(time_w, max(0.0, header_width - pill_w)))
 
     header_space = header_height + inner_gap if header_height else 0.0
+    sc_countdown = None
+    if countdown_width and countdown_font is not None and deadline is not None:
+        countdown_top = vertical_padding
+        countdown_height = header_height
+        if countdown_slot:
+            used_width += countdown_slot
+        else:
+            used_width = max(used_width, countdown_width)
+            countdown_top += header_space
+            countdown_height = float(countdown_font.pixelSize()) + 8.0
+            header_space += countdown_height + inner_gap
+        sc_countdown = ScCountdown(
+            deadline, countdown_font, accent_color(msg, cfg).lighter(135), countdown_width,
+            countdown_top, countdown_height, padding, compact_countdown,
+        )
+
     height += header_space
 
     # ---- 正文 ----
@@ -484,8 +594,9 @@ def render_item(
         body, content_font, body_width, ap.line_spacing,
         body_emotes, emote_pixmaps, body_emote_size,
     )
-    height += body_block.height + box_pad_y * 2.0 + bubble_lift_px + bubble_drop_px
-    content_width_body_only = body_block.natural_width(body_width)
+    body_row_height = max(body_block.height, gift_height)
+    height += body_row_height + box_pad_y * 2.0 + bubble_lift_px + bubble_drop_px
+    content_width_body_only = gift_slot + body_block.natural_width(body_width)
     height_body_only = height
 
     # ---- 头像纵向位置 ----
@@ -546,8 +657,9 @@ def render_item(
             # 用首字墨迹对齐原文和译文，补偿汉字、假名等字形不同的左侧留白。
             ink_delta = body_block.first_ink() - trans_block.first_ink()
             ink_shift = max(-min(6.0, box_pad_x / 2.0), min(6.0, body_width - trans_w, ink_delta))
-        trans_x = text_x + box_pad_x + ink_shift
-        content_w = max(content_width_body_only, trans_w + ink_shift)
+        body_x = text_x + box_pad_x + gift_slot
+        trans_x = body_x + ink_shift
+        content_w = max(content_width_body_only, gift_slot + trans_w + ink_shift)
         bubble_content_w = max(content_w, used_width) if soft_bubble else content_w
         trans_height = translation_gap + trans_block.height if trans_block is not None else 0.0
         w = _fit_width(max(used_width, bubble_content_w + box_pad_x * 2.0))
@@ -564,7 +676,7 @@ def render_item(
             _draw_background(painter, QRectF(0, 0, w, h), msg, cfg)
 
             cy = vertical_padding
-            header_right = w - padding
+            header_right = w - padding - countdown_slot
             if bubble:
                 # 软体系列：气泡往头像底下钻一点，圆角被头像挡住，
                 # 视觉上就变成"从这个人身上长出来"，而不是旁边斜切一块。
@@ -618,14 +730,21 @@ def render_item(
                 )
             cy += header_space + bubble_lift_px + box_pad_y
 
+            if gift_slot and gift_icon is not None:
+                gift_rect = QRectF(
+                    text_x + box_pad_x, cy + (body_row_height - gift_height) / 2.0,
+                    gift_width, gift_height,
+                )
+                painter.drawPixmap(gift_rect, gift_icon, QRectF(gift_icon.rect()))
+
             body_block.draw(
                 painter,
-                text_x + box_pad_x,
-                cy,
+                body_x,
+                cy + (body_row_height - body_block.height) / 2.0,
                 body_color,
                 *(light_ink_edges if body_uses_dark_ink else body_edges),
             )
-            cy += body_block.height
+            cy += body_row_height
 
             if trans_block is not None:
                 if soft_bubble and content_w >= 12.0:
@@ -700,6 +819,7 @@ def render_item(
         bare_width=bare_width,
         bare_fx_rect=bare_fx_rect,
         window_variants=window_variants,
+        sc_countdown=sc_countdown,
     )
 
 

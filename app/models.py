@@ -96,6 +96,7 @@ class DanmakuMessage:
     sc_id: str = ""
     sequence: int = 0
     sc_deadline: float | None = None  # 本机单调时钟上的 SC 到期时刻
+    gift_icon_url: str = ""
 
     # ------------------------------------------------------------------
     def display_name(self) -> str:
@@ -118,3 +119,5 @@ class DanmakuMessage:
 class ChatBackfill:
     instance_id: str
     messages: tuple[DanmakuMessage, ...]
+    truncated: bool = False
+    request_revision: int = 0

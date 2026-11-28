@@ -435,11 +435,15 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
         msg.medal_name = medal_name
         msg.medal_level = medal_level
     timestamp = _number(frame.get("serverTime")) / 1000
-    if kind == KIND_GIFT and data.get("paid") not in (False, 0, "0"):
-        gift_price = data.get("rPrice")
-        if gift_price is None:
-            gift_price = data.get("price")
-        msg.gift_price = _number(gift_price) / 1000
+    if kind == KIND_GIFT:
+        msg.gift_icon_url = (
+            bilibili_image_url(data.get("giftIcon")) or bilibili_image_url(raw.get("gift_icon"))
+        )
+        if data.get("paid") not in (False, 0, "0"):
+            gift_price = data.get("rPrice")
+            if gift_price is None:
+                gift_price = data.get("price")
+            msg.gift_price = _number(gift_price) / 1000
     elif kind == KIND_SUPER_CHAT:
         msg.sc_price = _number(data.get("amount"))
         # DMJ 投影给毫秒，旧消息里的平台 end_time 仍是 Unix 秒。
@@ -466,6 +470,7 @@ class DmjFeedClient:
         *,
         max_delay: int = 30,
         history_cursor: ChatHistoryCursor | None = None,
+        backfill_state: Callable[[], tuple[int, float | None]] | None = None,
     ) -> None:
         self._url = url
         self._token = token
@@ -473,6 +478,7 @@ class DmjFeedClient:
         self._on_status = on_status
         self._max_delay = max(3, int(max_delay))
         self._history = history_cursor if history_cursor is not None else ChatHistoryCursor()
+        self._get_backfill_state = backfill_state or (lambda: (0, None))
         self._seen: OrderedDict[str, None] = OrderedDict()
         self.frames = 0
         self.messages = 0
@@ -518,12 +524,24 @@ class DmjFeedClient:
         url: str,
         ready: dict[str, Any],
     ) -> None:
+        request_revision, cleared_at = self._get_backfill_state()
         self._apply_status("ready", ready)
         instance_id = ready["instanceId"]
         anchor = self._history.anchor
         task = None
         if anchor is not None:
-            task = asyncio.create_task(self._backfill(session, url, instance_id, anchor, ready["serverTime"]))
+            reconnect_time = ready["serverTime"]
+            if cleared_at is not None:
+                # 用本次 ready 作为时钟参照，下次重连也不补清屏之前的历史。
+                elapsed_ms = int(max(0.0, time.monotonic() - cleared_at) * 1000)
+                clear_time = reconnect_time - elapsed_ms
+                if clear_time > anchor.server_time:
+                    # 清屏后的缺口从时间边界算，旧序号不再作为截断依据。
+                    anchor = HistoryAnchor(0, clear_time)
+                    self._history.anchor = anchor
+            task = asyncio.create_task(
+                self._backfill(session, url, instance_id, anchor, reconnect_time, request_revision)
+            )
         try:
             async for frame in ws:
                 self._handle_frame(frame)
@@ -541,19 +559,25 @@ class DmjFeedClient:
         instance_id: str,
         anchor: HistoryAnchor,
         reconnect_time: int,
+        request_revision: int,
     ) -> None:
-        rows = await history_lines(
-            session, url, instance_id, anchor, reconnect_time,
-            lambda: self._history.instance_id == instance_id,
-        )
-        if self._history.instance_id != instance_id:
+        def current() -> bool:
+            return (
+                self._history.instance_id == instance_id
+                and self._get_backfill_state()[0] == request_revision
+            )
+
+        result = await history_lines(session, url, instance_id, anchor, reconnect_time, current)
+        if not current():
+            if self._history.anchor is anchor:
+                self._history.anchor = None
             return
-        if rows is None:
+        if result is None:
             log.warning("DMJ 弹幕回补未完成，保留回补起点供下次重连使用")
             return
 
         messages: list[DanmakuMessage] = []
-        for _, row in sorted(rows.items()):
+        for _, row in sorted(result.rows.items()):
             message = map_dmj_event({
                 "type": "chat",
                 "instanceId": instance_id,
@@ -565,7 +589,9 @@ class DmjFeedClient:
         self._history.anchor = None
         log.debug("DMJ 弹幕回补完成，可合并 %d 条", len(messages))
         # 空批次也确认回补成功，GUI 据此清除手动重连时使用的旧起点。
-        self._on_event(ChatBackfill(instance_id, tuple(messages)))
+        self._on_event(
+            ChatBackfill(instance_id, tuple(messages), result.truncated, request_revision)
+        )
 
     def _apply_status(self, state: str, detail: dict[str, Any]) -> None:
         instance_id = detail["instanceId"]

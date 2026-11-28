@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from collections import OrderedDict, deque
 from typing import Any
 
@@ -39,6 +40,7 @@ class FeedService(QObject):
         self._task: asyncio.Task | None = None
         self._history_config: tuple[str, str] | None = None
         self._history_cursor = ChatHistoryCursor()
+        self._backfill_state: tuple[int, float | None] = (0, None)
         self._pending_events: OrderedDict[int, tuple[str, FeedEvent]] = OrderedDict()
         self._pending_messages: deque[int] = deque()
         self._pending_special: deque[int] = deque()
@@ -94,6 +96,16 @@ class FeedService(QObject):
             except RuntimeError:
                 pass  # 该线程已结束并关闭了事件循环。
 
+    def discard_backfill(self) -> None:
+        """清屏后，旧历史请求即使拿到响应也不再交付。"""
+        with self._lock:
+            self._backfill_state = (self._backfill_state[0] + 1, time.monotonic())
+            self._history_cursor.anchor = None
+
+    def _get_backfill_state(self) -> tuple[int, float | None]:
+        with self._lock:
+            return self._backfill_state
+
     def _run(
         self, generation: int, url: str, token: str, max_delay: int, history_cursor: ChatHistoryCursor
     ) -> None:
@@ -106,6 +118,7 @@ class FeedService(QObject):
                 on_status=lambda state, detail: self._queue_event(generation, state, detail),
                 max_delay=max_delay,
                 history_cursor=history_cursor,
+                backfill_state=self._get_backfill_state,
             )
             asyncio.run(self._run_client(generation, client))
         except asyncio.CancelledError:
@@ -137,6 +150,8 @@ class FeedService(QObject):
     def _queue_event(self, generation: int, state: str, event: FeedEvent) -> None:
         with self._lock:
             if generation != self._generation:
+                return
+            if isinstance(event, ChatBackfill) and event.request_revision != self._backfill_state[0]:
                 return
             wake = not self._pending_events
             self._last_event_number += 1
@@ -197,13 +212,15 @@ class FeedService(QObject):
         with self._lock:
             if generation != self._generation:
                 return
+            if isinstance(event, ChatBackfill) and event.request_revision != self._backfill_state[0]:
+                return
             self._remember_delivered(state, event)
         if isinstance(event, DanmakuMessage):
             self.message_received.emit(event)
         elif isinstance(event, SuperChatDeletion):
             self.sc_deleted.emit(event)
         elif isinstance(event, ChatBackfill):
-            if event.messages:
+            if event.messages or event.truncated:
                 self.history_received.emit(event)
         else:
             if state == "error":

@@ -53,6 +53,12 @@ class HistoryAnchor:
     server_time: int
 
 
+@dataclass(frozen=True)
+class HistoryResult:
+    rows: dict[int, dict[str, Any]]
+    truncated: bool
+
+
 class ChatHistoryCursor:
     """按场次保存近期已见序号，并在回补完成前固定起点。"""
 
@@ -153,12 +159,16 @@ async def history_lines(
     anchor: HistoryAnchor,
     reconnect_time: int,
     current: Callable[[], bool],
-) -> dict[int, dict[str, Any]] | None:
-    """读取同场次最新几页，返回值得合并的行；失败时由下次连接继续回补。"""
+) -> HistoryResult | None:
+    """读取同场次历史，区分成功、范围截断和可重试的失败。"""
     parts = urlsplit(events_url)
     scheme = "https" if parts.scheme == "wss" else "http"
     url = urlunsplit((scheme, parts.netloc, _HISTORY_PATH, "", ""))
     overlap_floor = max(1, anchor.sequence - _OVERLAP)
+    gap_start = anchor.sequence + 1 if anchor.sequence else 0
+    reached_gap_start = False
+    saw_completed_at = False
+    history_floor = 0
     before = None
     deadline = asyncio.get_running_loop().time() + _RECOVERY_TIMEOUT
     collected: dict[int, dict[str, Any]] = {}
@@ -169,13 +179,21 @@ async def history_lines(
         rows = page.get("lines")
         if not isinstance(rows, list) or len(rows) > _PAGE_SIZE:
             return None
+        history_floor = max(history_floor, sequence_number(page.get("historyFloor")))
         for row in rows:
             if not isinstance(row, dict):
                 continue
             sequence = sequence_number(row.get("sequence"))
-            if sequence < overlap_floor or (before is not None and sequence >= before):
+            if not sequence or (before is not None and sequence >= before):
                 continue
             completed_at = sequence_number(row.get("completedAt"))
+            if gap_start:
+                reached_gap_start |= sequence <= gap_start
+            elif completed_at:
+                saw_completed_at = True
+                reached_gap_start |= completed_at <= anchor.server_time
+            if sequence < overlap_floor:
+                continue
             if reconnect_time and completed_at > reconnect_time:
                 continue  # 握手后生成的消息从实时连接处理。
             if anchor.server_time and completed_at <= anchor.server_time:
@@ -189,7 +207,17 @@ async def history_lines(
         next_before = sequence_number(cursor)
         if not next_before or (before is not None and next_before >= before):
             return None
-        if next_before <= overlap_floor:
+        if gap_start and next_before <= gap_start:
+            reached_gap_start = True
+        if next_before <= overlap_floor or page.get("hasMore") is False:
             break
         before = next_before
-    return collected
+    else:
+        # 页数已用完，仍有下一页。只缺序号重叠区不算截断。
+        can_locate_gap = bool(gap_start or (anchor.server_time and saw_completed_at))
+        return HistoryResult(collected, can_locate_gap and not reached_gap_start)
+
+    # historyFloor 指向最近一次淘汰的序号之后。
+    # 没有断线前的序号时，不能用它判断是否丢失了断线期间的弹幕。
+    retention_truncated = bool(gap_start and history_floor > gap_start and not reached_gap_start)
+    return HistoryResult(collected, retention_truncated)
