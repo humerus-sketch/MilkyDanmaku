@@ -104,6 +104,8 @@ class ConnectionConfig:
 DEFAULT_FEED_URL = "wss://vnpayapi.yldyd.xyz/dmj/v1/events"
 DEFAULT_FEED_TOKEN = ""
 _BUBBLE_DEFAULT_MIGRATED = "bubble_default_migrated"
+_BUBBLE_PALETTE_MIGRATED = "bubble_palette_migrated"
+_LEGACY_BUBBLE_COLOR = "#20242C"
 # 仅用于识别旧版写入的内置令牌。
 _LEGACY_FEED_TOKEN_SHA256 = "da8bc126f93c73476f69ae999996212b3c7fa0af1075b8446a512d28a75e4e0e"
 
@@ -191,7 +193,7 @@ class AppearanceConfig:
 
     # 普通弹幕的正文和译文共用气泡。
     bubble_enabled: bool = True
-    bubble_color: str = "#20242C"
+    bubble_color: str = "#CBD6FF"
     bubble_opacity: int = 90
     bubble_radius: int = 14
     bubble_style: str = "swoosh"  # 默认柔和圆角，见 renderer.DEFAULT_BUBBLE_STYLE
@@ -538,6 +540,16 @@ class ConfigStore:
                 appearance["bubble_style"] = normalize_bubble_style("")
             raw[_BUBBLE_DEFAULT_MIGRATED] = True
             migrated = True
+        if isinstance(appearance, dict) and raw.get(_BUBBLE_PALETTE_MIGRATED) is not True:
+            color = appearance.get("bubble_color")
+            if (
+                isinstance(color, str)
+                and color.strip().upper() == _LEGACY_BUBBLE_COLOR
+                and normalize_bubble_style(appearance.get("bubble_style")) == AppearanceConfig.bubble_style
+            ):
+                appearance["bubble_color"] = AppearanceConfig.bubble_color
+            raw[_BUBBLE_PALETTE_MIGRATED] = True
+            migrated = True
 
         cfg = AppConfig.from_dict(raw)
         feed = raw.get("feed") if isinstance(raw, dict) else None
@@ -561,6 +573,7 @@ class ConfigStore:
         try:
             payload = cfg.to_dict()
             payload[_BUBBLE_DEFAULT_MIGRATED] = True
+            payload[_BUBBLE_PALETTE_MIGRATED] = True
             _atomic_write(self.config_path, json.dumps(payload, ensure_ascii=False, indent=2))
         except Exception:
             return False

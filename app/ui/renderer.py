@@ -44,6 +44,9 @@ from .theme import (
 
 
 NATIVE_EMOTE_KEY = "[原生表情]"
+_LIGHT_BUBBLE_LEVEL = 176
+_LIGHT_BUBBLE_BODY = "#192946"
+_LIGHT_BUBBLE_SECONDARY = "#334B87"
 
 
 class TransLayout:
@@ -360,6 +363,13 @@ def render_item(
     bubble = bool(ap.bubble_enabled) and msg.kind == KIND_DANMAKU
     bubble_style = bubble_style_of(ap) if bubble else ""
     soft_bubble = bubble_style == BUBBLE_STYLE_SWOOSH
+    bubble_fill = _bubble_fill_color(ap, msg, bubble_style) if bubble else QColor()
+    light_bubble = (
+        bubble
+        and bubble_style not in PIXEL_BUBBLE_STYLES
+        and bubble_fill.lightness() >= _LIGHT_BUBBLE_LEVEL
+        and ap.bubble_opacity >= 72
+    )
     vertical_padding = min(padding, 5.0) if soft_bubble else padding
     height = vertical_padding * 2.0
     bubble_lift_px = bubble_lift(bubble_style) if bubble else 0.0
@@ -456,6 +466,8 @@ def render_item(
     px_colors = pixel_text_colors(bubble_style) if bubble else None
     if px_colors is not None:
         body_color = qcolor(px_colors[0])
+    elif light_bubble and body_color == qcolor(AppearanceConfig.text_color):
+        body_color = QColor(_LIGHT_BUBBLE_BODY)
 
     def body_emote_size(emote: Emote) -> tuple[float, float]:
         width, height = _emote_size(emote, ap.font_size, body_width)
@@ -505,8 +517,10 @@ def render_item(
 
     solid_soft_bubble = soft_bubble and ap.bubble_opacity >= 70
     body_outline_width = min(outline_width, 1.0) if solid_soft_bubble else outline_width
-    body_shadow = None if solid_soft_bubble else shadow
-    body_shadow_offset = 0.0 if solid_soft_bubble else shadow_offset
+    if light_bubble:
+        body_outline_width = 0.0
+    body_shadow = None if solid_soft_bubble or light_bubble else shadow
+    body_shadow_offset = shadow_offset if body_shadow is not None else 0.0
 
     hints = QPainter.Antialiasing | QPainter.SmoothPixmapTransform
     if not pixel_text:
@@ -572,6 +586,7 @@ def render_item(
                     ap,
                     msg,
                     QRectF(padding, avatar_y, avatar_size, avatar_size) if show_avatar else None,
+                    fill_color=bubble_fill,
                 )
             if header_height:
                 fx = _draw_header(
@@ -582,8 +597,11 @@ def render_item(
                     name_block=name_block, badge=badge, badge_font=badge_font,
                     time_text=time_text, time_font=time_font, time_w=time_w,
                     level_w=level_w, medal_w=medal_w, badge_h=badge_h, badge_gap=badge_gap,
-                    outline=outline, outline_width=body_outline_width,
-                    shadow=body_shadow, shadow_offset=body_shadow_offset, soft_bubble=soft_bubble,
+                    outline=outline,
+                    outline_width=body_outline_width if soft_bubble else outline_width,
+                    shadow=body_shadow if soft_bubble else shadow,
+                    shadow_offset=body_shadow_offset if soft_bubble else shadow_offset,
+                    soft_bubble=soft_bubble, light_bubble=soft_bubble and light_bubble,
                 )
             cy += header_space + bubble_lift_px + box_pad_y
 
@@ -603,11 +621,14 @@ def render_item(
                 if soft_bubble and content_w >= 12.0:
                     line_x = text_x + box_pad_x
                     line_y = cy + translation_gap / 2.0
-                    line_color = with_alpha(QColor("#C5D4E7"), round(ap.bubble_opacity * 0.48))
+                    line_tint = QColor("#647BB4" if light_bubble else "#C5D4E7")
+                    line_color = with_alpha(line_tint, round(ap.bubble_opacity * 0.48))
                     painter.setPen(QPen(line_color, 1.0))
                     painter.drawLine(QPointF(line_x, line_y), QPointF(line_x + content_w, line_y))
                 cy += translation_gap
                 trans_color = qcolor(px_colors[1] if px_colors is not None else ap.trans_color)
+                if light_bubble and trans_color == qcolor(AppearanceConfig.trans_color):
+                    trans_color = QColor(_LIGHT_BUBBLE_SECONDARY)
                 if placeholder:
                     trans_color = with_alpha(trans_color, 170 if px_colors is not None else 150)
                 trans = TransLayout(
@@ -688,12 +709,19 @@ def _guard_bubble_color(ap, msg: DanmakuMessage) -> str:
     }.get(msg.guard_level, ap.bubble_color)
 
 
-def _bubble_gradient(color_hex: str, rect: QRectF, alpha: int) -> QLinearGradient:
+def _bubble_fill_color(ap: AppearanceConfig, msg: DanmakuMessage, style: str) -> QColor:
+    color = qcolor(_guard_bubble_color(ap, msg))
+    if style == BUBBLE_STYLE_SWOOSH and msg.guard_level in (3, 2, 1):
+        return color.darker(175)
+    return color
+
+
+def _bubble_gradient(color: QColor, rect: QRectF, alpha: int) -> QLinearGradient:
     """大航海专属气泡的同色系垂直渐变：顶部柔光 → 本色 → 底部略沉。
 
     只改变明度、不改色相，白字对比度保持稳定；幅度克制，避免花哨。
     """
-    base = qcolor(color_hex, alpha)
+    base = with_alpha(color, alpha)
     grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
     grad.setColorAt(0.00, base.lighter(150))
     grad.setColorAt(0.42, base)
@@ -801,6 +829,8 @@ def _draw_bubble(
     ap,
     msg: DanmakuMessage,
     avatar_rect: QRectF | None = None,
+    *,
+    fill_color: QColor | None = None,
 ) -> None:
     """圆角气泡：尾巴从**头像右下角**长出来，读起来像这个人在说话。
 
@@ -813,18 +843,18 @@ def _draw_bubble(
         # 像素风不走渐变 / 圆角路径，单独用整数像素逐层叠色
         _draw_pixel_bubble(painter, rect, style, alpha, bool(ap.bubble_tail))
         return
-    bubble_color = _guard_bubble_color(ap, msg)
+    if fill_color is None:
+        fill_color = _bubble_fill_color(ap, msg, style)
     is_guard = msg.guard_level in (3, 2, 1)
+    pale_fill = fill_color.lightness() >= _LIGHT_BUBBLE_LEVEL
+    base = with_alpha(fill_color, alpha)
     if style == BUBBLE_STYLE_SWOOSH:
-        base = qcolor(bubble_color, alpha)
-        if is_guard:
-            base = base.darker(175)
         fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        fill.setColorAt(0.0, base.lighter(130))
+        fill.setColorAt(0.0, base.lighter(112 if pale_fill else 130))
         fill.setColorAt(0.48, base)
-        fill.setColorAt(1.0, base.darker(116))
+        fill.setColorAt(1.0, base.darker(106 if pale_fill else 116))
     else:
-        fill = _bubble_gradient(bubble_color, rect, alpha) if is_guard else qcolor(bubble_color, alpha)
+        fill = _bubble_gradient(fill_color, rect, alpha) if is_guard else base
 
     tip = None
     if (
@@ -863,10 +893,14 @@ def _draw_bubble(
     if style == BUBBLE_STYLE_STICKER:
         painter.setPen(QPen(QColor(255, 255, 255, 205), 2.0))
     elif style == BUBBLE_STYLE_SWOOSH:
-        edge = qcolor(bubble_color).lighter(156) if is_guard else QColor("#B5C5DA")
         stroke = QLinearGradient(rect.topLeft(), rect.bottomLeft())
-        stroke.setColorAt(0.0, with_alpha(edge, round(alpha * 0.52)))
-        stroke.setColorAt(1.0, with_alpha(edge, round(alpha * 0.17)))
+        if pale_fill:
+            stroke.setColorAt(0.0, with_alpha(QColor("#F8FBFF"), round(alpha * 0.80)))
+            stroke.setColorAt(1.0, with_alpha(fill_color.darker(142), round(alpha * 0.37)))
+        else:
+            edge = qcolor(_guard_bubble_color(ap, msg)).lighter(156) if is_guard else QColor("#B5C5DA")
+            stroke.setColorAt(0.0, with_alpha(edge, round(alpha * 0.52)))
+            stroke.setColorAt(1.0, with_alpha(edge, round(alpha * 0.17)))
         painter.setPen(QPen(QBrush(stroke), 1.0))
     elif style in SOFT_BUBBLE_STYLES:
         painter.setPen(QPen(QColor(255, 255, 255, 46), 1.0))
@@ -1585,6 +1619,7 @@ def _draw_header(
     shadow: QColor | None,
     shadow_offset: float,
     soft_bubble: bool,
+    light_bubble: bool,
 ) -> QRectF | None:
     """绘制头部，返回粉丝牌的矩形（大航海牌会据此叠加动画特效）。"""
     ap = cfg.appearance
@@ -1621,7 +1656,7 @@ def _draw_header(
         if msg.guard_level:
             name_color = qcolor(ap.guard_color)
         elif soft_bubble and name_color == qcolor(AppearanceConfig.name_color):
-            name_color = QColor("#DCE7F6")
+            name_color = QColor("#273A66" if light_bubble else "#DCE7F6")
         name_block.draw(
             painter,
             cursor,
@@ -1639,7 +1674,10 @@ def _draw_header(
         # 空间实在不够就不画时间，避免和用户名叠在一起
         if start + time_w <= right_edge + 1.0:
             painter.setFont(time_font)
-            painter.setPen(with_alpha(qcolor(ap.text_color), 160))
+            time_color = qcolor(ap.text_color)
+            if light_bubble and time_color == qcolor(AppearanceConfig.text_color):
+                time_color = QColor(_LIGHT_BUBBLE_SECONDARY)
+            painter.setPen(with_alpha(time_color, 190 if light_bubble else 160))
             painter.drawText(
                 QRectF(start, y, right_edge - start, height),
                 int(Qt.AlignRight | Qt.AlignVCenter),
