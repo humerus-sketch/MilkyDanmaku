@@ -1,0 +1,68 @@
+name: Windows test build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python x64
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+          architecture: x64
+
+      - name: Install packaging dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt pyinstaller==6.22.3
+
+      - name: Build Windows bundle
+        run: python -m PyInstaller --noconfirm --clean milky_danmaku.spec
+
+      - name: Check packaged files
+        id: bundle
+        shell: pwsh
+        run: |
+          $root = 'dist/MilkyDanmaku'
+          $required = @(
+            'MilkyDanmaku.exe',
+            '_internal/python313.dll',
+            '_internal/assets/icon.png',
+            '_internal/PySide6/plugins/platforms/qwindows.dll'
+          )
+          foreach ($path in $required) {
+            $file = Get-Item -LiteralPath (Join-Path $root $path) -ErrorAction Stop
+            if ($file.PSIsContainer -or $file.Length -le 0) {
+              throw "Invalid packaged file $path"
+            }
+          }
+
+          $exe = Join-Path $root 'MilkyDanmaku.exe'
+          $members = pyi-archive_viewer --list --recursive --brief $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect packaged modules' }
+          foreach ($module in @('app.feeds.dmj_feed', 'app.feeds.dmj_history')) {
+            if ($module -notin $members.Trim()) {
+              throw "Missing packaged module $module"
+            }
+          }
+
+          $version = (Select-String -LiteralPath 'app/__init__.py' -Pattern '^__version__\s*=\s*"([0-9.]+)"').Matches[0].Groups[1].Value
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          "artifact=MilkyDanmaku-$version-windows-x64-test-$shortSha" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows test package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.bundle.outputs.artifact }}
+          path: dist/MilkyDanmaku/
+          if-no-files-found: error
+          retention-days: 30
