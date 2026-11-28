@@ -66,7 +66,7 @@ class DanmakuView(QWidget):
         self._pending: list[DanmakuMessage] = []
         self._pending_backfill: dict[tuple[str, int], DanmakuMessage] = {}
         self._backfilled_ids: set[str] = set()
-        self._emote_refresh_ids: set[str] = set()
+        self._asset_refresh_ids: set[str] = set()
         self._dropped = 0
         self._shift = 0.0
         self._top_inset = 0
@@ -207,7 +207,7 @@ class DanmakuView(QWidget):
         self._by_id.clear()
         self._pending.clear()
         self._backfilled_ids.clear()
-        self._emote_refresh_ids.clear()
+        self._asset_refresh_ids.clear()
         self._pending_backfill.clear()
         self._drain_timer.stop()
         self._anim.stop()
@@ -227,7 +227,7 @@ class DanmakuView(QWidget):
             )
 
         self._pending = [msg for msg in self._pending if not recalled(msg)]
-        if not self._pending and not (self._pending_backfill or self._emote_refresh_ids):
+        if not self._pending and not (self._pending_backfill or self._asset_refresh_ids):
             self._drain_timer.stop()
 
         kept = [item for item in self._items if not recalled(item.msg)]
@@ -236,7 +236,7 @@ class DanmakuView(QWidget):
         anchor = self._scroll_anchor()
         self._items = kept
         self._by_id = {item.msg.msg_id: item for item in kept}
-        self._emote_refresh_ids.intersection_update(self._by_id)
+        self._asset_refresh_ids.intersection_update(self._by_id)
         self._anim.stop()
         self._shift = 0.0
         self._restore_scroll_anchor(anchor)
@@ -347,9 +347,9 @@ class DanmakuView(QWidget):
         live_budget = BATCH_PER_FRAME
         displayed = self._is_displayed()
         can_render_backfill = displayed and bool(self._pending_backfill)
-        can_refresh_emotes = displayed and bool(self._emote_refresh_ids)
+        can_refresh_assets = displayed and bool(self._asset_refresh_ids)
         if not any(msg.is_special() for msg in self._pending):
-            live_budget -= int(can_render_backfill) + int(can_refresh_emotes)
+            live_budget -= int(can_render_backfill) + int(can_refresh_assets)
         batch = self._pending[:live_budget]
         self._pending = self._pending[live_budget:]
         anchor = self._scroll_anchor()
@@ -363,14 +363,14 @@ class DanmakuView(QWidget):
                 if appended and not first_height:
                     first_height = self._main_height(item)
         remaining = BATCH_PER_FRAME - len(batch)
-        if can_refresh_emotes and remaining:
+        if can_refresh_assets and remaining:
             asset_budget = 1 if can_render_backfill else remaining
-            refreshed, assets_changed = self._refresh_emotes(asset_budget)
+            refreshed, assets_changed = self._refresh_assets(asset_budget)
             remaining -= refreshed
             changed = assets_changed or changed
         if can_render_backfill:
             changed = self._drain_backfill(remaining) or changed
-        has_background_work = self._pending_backfill or self._emote_refresh_ids
+        has_background_work = self._pending_backfill or self._asset_refresh_ids
         if not self._pending and not (displayed and has_background_work):
             self._drain_timer.stop()
         if not changed:
@@ -685,7 +685,7 @@ class DanmakuView(QWidget):
         self._sync_fade()
         self._sync_fx()
         if self._is_displayed():
-            has_work = self._pending or self._pending_backfill or self._emote_refresh_ids
+            has_work = self._pending or self._pending_backfill or self._asset_refresh_ids
             if has_work and not self._drain_timer.isActive():
                 self._drain_timer.start()
         else:
@@ -702,7 +702,7 @@ class DanmakuView(QWidget):
         margin = self._cfg.appearance.content_margin
         # 逻辑宽度（缩放后控件更宽，但排版宽度不变），保证放大不改变换行
         width = max(120, self.width() / self._zoom - margin * 2)
-        avatar = self._loader.get(msg.face) if msg.face else None
+        avatar = self._loader.get(msg.face) if msg.face and self._cfg.appearance.show_avatar else None
         # 缩放时把 dpr 一起乘上去：放大后的位图仍是 1:1 物理像素，不会糊
         # （上限 5，免得 3 倍缩放 + 高分屏时离屏位图吃到几十 MB）
         dpr = min(5.0, (self.devicePixelRatioF() or 1.0) * self._zoom)
@@ -851,7 +851,7 @@ class DanmakuView(QWidget):
         self._items = list(reversed(kept))
         self._by_id = {item.msg.msg_id: item for item in kept}
         self._backfilled_ids.intersection_update(self._by_id)
-        self._emote_refresh_ids.intersection_update(self._by_id)
+        self._asset_refresh_ids.intersection_update(self._by_id)
 
 
     def retranslate(self) -> None:
@@ -874,21 +874,10 @@ class DanmakuView(QWidget):
         self._request_repaint()
 
     def _on_avatar_loaded(self, url: str, pixmap: QPixmap) -> None:
-        if pixmap.isNull():
+        if pixmap.isNull() or not self._cfg.appearance.show_avatar:
             return
-        # 同一用户刷屏时可能有一堆条目共用这个头像；只重渲染最近几条，
-        # 老条目很快会被挤出屏幕，没必要为它们重复付离屏渲染的成本。
-        hits = [i for i, item in enumerate(self._items) if item.msg.face == url]
-        touched = False
-        for index in hits[-MAX_REPAINT_ON_ASSET:]:
-            item = self._items[index]
-            new_item = self._render(item.msg)
-            if new_item is not None:
-                self._items[index] = self._keep_born(item, new_item)
-                self._by_id[item.msg.msg_id] = new_item
-                touched = True
-        if touched:
-            self._request_repaint()
+        self._asset_refresh_ids.update(item.msg.msg_id for item in self._items if item.msg.face == url)
+        self._schedule_asset_refresh()
 
     def _on_emote_loaded(self, url: str, pixmap: QPixmap) -> None:
         """表情图到位后，让两窗刷新使用该图片的条目。"""
@@ -902,20 +891,23 @@ class DanmakuView(QWidget):
             elif any(emote.url == url for emote in item.msg.emotes.values()):
                 inline_hits.append(index)
         for index in native_hits + inline_hits[-MAX_REPAINT_ON_ASSET:]:
-            self._emote_refresh_ids.add(self._items[index].msg.msg_id)
-        if self._emote_refresh_ids and self._is_displayed() and not self._drain_timer.isActive():
+            self._asset_refresh_ids.add(self._items[index].msg.msg_id)
+        self._schedule_asset_refresh()
+
+    def _schedule_asset_refresh(self) -> None:
+        if self._asset_refresh_ids and self._is_displayed() and not self._drain_timer.isActive():
             self._drain_timer.start()
 
-    def _refresh_emotes(self, budget: int) -> tuple[int, bool]:
-        """按实时队列同一预算刷表情图，避免热门表情到位时一次重画整个列表。"""
+    def _refresh_assets(self, budget: int) -> tuple[int, bool]:
+        """头像和表情图沿用实时列表的分帧渲染预算。"""
         attempts = 0
         changed = False
         for index in range(len(self._items) - 1, -1, -1):
             item = self._items[index]
             msg_id = item.msg.msg_id
-            if msg_id not in self._emote_refresh_ids:
+            if msg_id not in self._asset_refresh_ids:
                 continue
-            self._emote_refresh_ids.discard(msg_id)
+            self._asset_refresh_ids.discard(msg_id)
             attempts += 1
             new_item = self._render(item.msg)
             if new_item is not None:

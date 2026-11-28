@@ -20,7 +20,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 
-from ..config import AppConfig
+from ..config import AppConfig, AppearanceConfig
 from ..i18n import tr
 from ..models import (
     KIND_DANMAKU,
@@ -33,7 +33,7 @@ from ..models import (
     Emote,
 )
 from .badge import draw_level, draw_medal, measure_level, measure_medal
-from .textutil import BodyBlock, TextBlock
+from .textutil import BodyBlock, TextBlock, elide
 from .theme import (
     make_font,
     pixel_font_family,
@@ -354,13 +354,14 @@ def render_item(
 
     # 点阵字的行高比平滑字体更"实"，名字行和气泡之间要给宽一点，否则会顶上
     inner_gap = 6.0 if pixel_text else 3.0
-    height = padding * 2.0
     used_width = 0.0
 
-    # 气泡只包住普通弹幕的原文和译文。
+    # 普通弹幕使用气泡，柔和圆角款把昵称也收进同一张卡片。
     bubble = bool(ap.bubble_enabled) and msg.kind == KIND_DANMAKU
     bubble_style = bubble_style_of(ap) if bubble else ""
     soft_bubble = bubble_style == BUBBLE_STYLE_SWOOSH
+    vertical_padding = min(padding, 5.0) if soft_bubble else padding
+    height = vertical_padding * 2.0
     bubble_lift_px = bubble_lift(bubble_style) if bubble else 0.0
     bubble_drop_px = bubble_drop(bubble_style) if bubble else 0.0
     box_pad_x = 12.0 if soft_bubble else 10.0 if bubble else 0.0
@@ -381,6 +382,7 @@ def render_item(
         pill_w = QFontMetricsF(badge_font).horizontalAdvance(badge) + 12.0 + 6.0
 
     # ---- 头部 ----
+    header_width = body_width if soft_bubble else text_width
     header_height = 0.0
     name_block: TextBlock | None = None
     time_text = msg.time_text() if ap.show_time else ""
@@ -400,7 +402,7 @@ def render_item(
             level_w = measure_level(msg.user_level, ap.font_family, badge_h)
         if ap.show_medal and msg.has_medal():
             medal_w = measure_medal(msg, ap.font_family, badge_h)
-        badge_room = max(0.0, text_width - pill_w - 40.0)
+        badge_room = max(0.0, header_width - pill_w - 40.0)
         if medal_w and medal_w + badge_gap > badge_room:
             medal_w = 0.0
         badges_w = medal_w + badge_gap if medal_w else 0.0
@@ -408,11 +410,14 @@ def render_item(
             level_w = 0.0
         if level_w:
             badges_w += level_w + badge_gap
-        name_room = max(1.0, text_width - pill_w - badges_w)
+        name_room = max(1.0, header_width - pill_w - badges_w)
         if time_w + 40.0 > name_room:
             time_w = 0.0
         name_avail = name_room - time_w
-        name_block = TextBlock(msg.display_name(), name_font, name_avail, 0)
+        display_name = msg.display_name()
+        if soft_bubble:
+            display_name = elide(" ".join(display_name.split()), name_font, name_avail)
+        name_block = TextBlock(display_name, name_font, name_avail, 0)
         header_height = max(
             name_block.height,
             badge_h,
@@ -426,8 +431,8 @@ def render_item(
         header_height = float(badge_font.pixelSize()) + 8.0
         used_width = max(used_width, pill_w + time_w)
 
-    if header_height:
-        height += header_height
+    header_space = header_height + inner_gap if header_height else 0.0
+    height += header_space
 
     # ---- 正文 ----
     body = content_text(msg)
@@ -462,8 +467,6 @@ def render_item(
         body, content_font, body_width, ap.line_spacing,
         body_emotes, emote_pixmaps, body_emote_size,
     )
-    if header_height:
-        height += inner_gap
     height += body_block.height + box_pad_y * 2.0 + bubble_lift_px + bubble_drop_px
     content_width_body_only = body_block.natural_width(body_width)
     height_body_only = height
@@ -471,9 +474,8 @@ def render_item(
     # ---- 头像纵向位置 ----
     # 头像贴条目顶边、与名字行齐平；礼物 / SC / 进场这些没有气泡的条目也一样，
     # 保证同一屏里不同条目的头像左对齐且纵坐标一致。
-    avatar_y = padding
-
-    height_floor = (padding + avatar_size + padding) if show_avatar else 0.0
+    avatar_y = vertical_padding
+    height_floor = (vertical_padding * 2.0 + avatar_size) if show_avatar else 0.0
 
     # 一个「草」字的气泡只有 50px 宽，像素款左上角的小标签会直接戳出去；
     # 只有带小标签的两款需要撑够宽度，否则标签会戳到气泡外面
@@ -520,8 +522,9 @@ def render_item(
             ink_shift = max(-min(6.0, box_pad_x / 2.0), min(6.0, body_width - trans_w, ink_delta))
         trans_x = text_x + box_pad_x + ink_shift
         content_w = max(content_width_body_only, trans_w + ink_shift)
+        bubble_content_w = max(content_w, used_width) if soft_bubble else content_w
         trans_height = translation_gap + trans_block.height if trans_block is not None else 0.0
-        w = _fit_width(max(used_width, content_w + box_pad_x * 2.0))
+        w = _fit_width(max(used_width, bubble_content_w + box_pad_x * 2.0))
         h = float(max(24, math.ceil(max(height_body_only + trans_height, height_floor))))
 
         pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
@@ -534,19 +537,8 @@ def render_item(
         try:
             _draw_background(painter, QRectF(0, 0, w, h), msg, cfg)
 
-            cy = padding
-            if header_height:
-                fx = _draw_header(
-                    painter, msg, cfg, x=text_x, y=cy,
-                    right_edge=w - padding, height=header_height,
-                    name_block=name_block, badge=badge, badge_font=badge_font,
-                    time_text=time_text, time_font=time_font, time_w=time_w,
-                    level_w=level_w, medal_w=medal_w, badge_h=badge_h, badge_gap=badge_gap,
-                    outline=outline, outline_width=outline_width,
-                    shadow=shadow, shadow_offset=shadow_offset,
-                )
-                cy += header_height + inner_gap
-
+            cy = vertical_padding
+            header_right = w - padding
             if bubble:
                 # 软体系列：气泡往头像底下钻一点，圆角被头像挡住，
                 # 视觉上就变成"从这个人身上长出来"，而不是旁边斜切一块。
@@ -558,21 +550,22 @@ def render_item(
                     bubble_extra = max(0.0, text_x - bubble_left)
                 bubble_width = min(
                     text_width + bubble_extra,
-                    content_w + box_pad_x * 2.0 + bubble_extra,
+                    bubble_content_w + box_pad_x * 2.0 + bubble_extra,
                 )
                 if px_min_bubble:
                     bubble_width = max(
                         bubble_width,
                         min(px_min_bubble + bubble_extra, text_width + bubble_extra),
                     )
-                bubble_height = body_block.height + box_pad_y * 2.0
-                bubble_height += trans_height
-                bubble_rect = QRectF(
-                    bubble_left,
-                    cy + bubble_lift_px,
-                    bubble_width,
-                    bubble_height,
-                )
+                bubble_height = body_block.height + box_pad_y * 2.0 + trans_height
+                bubble_top = cy + bubble_lift_px
+                if soft_bubble:
+                    bubble_height += header_space
+                else:
+                    bubble_top += header_space
+                bubble_rect = QRectF(bubble_left, bubble_top, bubble_width, bubble_height)
+                if soft_bubble:
+                    header_right = bubble_rect.right() - box_pad_x
                 _draw_bubble(
                     painter,
                     bubble_rect,
@@ -580,7 +573,19 @@ def render_item(
                     msg,
                     QRectF(padding, avatar_y, avatar_size, avatar_size) if show_avatar else None,
                 )
-                cy += bubble_lift_px + box_pad_y
+            if header_height:
+                fx = _draw_header(
+                    painter, msg, cfg,
+                    x=text_x + (box_pad_x if soft_bubble else 0.0),
+                    y=cy + (box_pad_y if soft_bubble else 0.0),
+                    right_edge=header_right, height=header_height,
+                    name_block=name_block, badge=badge, badge_font=badge_font,
+                    time_text=time_text, time_font=time_font, time_w=time_w,
+                    level_w=level_w, medal_w=medal_w, badge_h=badge_h, badge_gap=badge_gap,
+                    outline=outline, outline_width=body_outline_width,
+                    shadow=body_shadow, shadow_offset=body_shadow_offset, soft_bubble=soft_bubble,
+                )
+            cy += header_space + bubble_lift_px + box_pad_y
 
             body_block.draw(
                 painter,
@@ -1579,6 +1584,7 @@ def _draw_header(
     outline_width: float,
     shadow: QColor | None,
     shadow_offset: float,
+    soft_bubble: bool,
 ) -> QRectF | None:
     """绘制头部，返回粉丝牌的矩形（大航海牌会据此叠加动画特效）。"""
     ap = cfg.appearance
@@ -1614,6 +1620,8 @@ def _draw_header(
         name_color = qcolor(ap.name_color)
         if msg.guard_level:
             name_color = qcolor(ap.guard_color)
+        elif soft_bubble and name_color == qcolor(AppearanceConfig.name_color):
+            name_color = QColor("#DCE7F6")
         name_block.draw(
             painter,
             cursor,
@@ -1678,11 +1686,26 @@ def _draw_avatar(
         )
         painter.drawPixmap(rect, scaled, source)
     else:
-        painter.fillPath(circle, _fallback_color(msg))
-        letter = (msg.username or "?")[:1].upper()
-        painter.setFont(make_font("Arial", size * 0.48, bold=True))
-        painter.setPen(QColor(255, 255, 255, 235))
-        painter.drawText(rect, Qt.AlignCenter, letter)
+        name = msg.username.strip()
+        color = _fallback_color(msg) if name else QColor("#303A49")
+        sheen = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        sheen.setColorAt(0.0, color.lighter(135))
+        sheen.setColorAt(1.0, color)
+        painter.fillPath(circle, sheen)
+        foreground = QColor(241, 245, 252, 220)
+        if name:
+            painter.setFont(make_font("Microsoft YaHei UI", size * 0.43, bold=True))
+            painter.setPen(foreground)
+            painter.drawText(rect, Qt.AlignCenter, name[:1].upper())
+        else:
+            x, y = rect.center().x(), rect.top()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(foreground)
+            painter.drawEllipse(QPointF(x, y + size * 0.37), size * 0.10, size * 0.10)
+            painter.drawRoundedRect(
+                QRectF(x - size * 0.17, y + size * 0.51, size * 0.34, size * 0.19),
+                size * 0.10, size * 0.10,
+            )
     painter.restore()
 
     painter.setPen(QPen(QColor(255, 255, 255, 60), 1.2))
@@ -1693,5 +1716,5 @@ def _draw_avatar(
 def _fallback_color(msg: DanmakuMessage) -> QColor:
     seed = f"{msg.uid}-{msg.username}".encode("utf-8", errors="ignore")
     digest = hashlib.md5(seed).digest()
-    hue = digest[0] * 360 // 255
-    return QColor.fromHsl(hue, 150, 120)
+    hue = digest[0] * 360 // 256
+    return QColor.fromHsl(hue, 75, 62)

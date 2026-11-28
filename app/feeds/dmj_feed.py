@@ -27,6 +27,7 @@ from ..models import (
     SuperChatDeletion,
 )
 from ..translate.base import guess_language
+from ..utils.bilibili_images import bilibili_image_url
 from ..utils.logger import get_logger
 from .dmj_history import ChatHistoryCursor, HistoryAnchor, history_lines, retry_after_seconds, sequence_number
 
@@ -320,6 +321,16 @@ def _image_url(value: Any) -> str:
     return value
 
 
+def _avatar_url(data: dict[str, Any], raw: dict[str, Any]) -> str:
+    profile = raw.get("user_info")
+    user_face = profile.get("uface") if isinstance(profile, dict) else None
+    for candidate in (data.get("avatar"), data.get("uface"), raw.get("uface"), user_face):
+        url = bilibili_image_url(candidate)
+        if url:
+            return url
+    return ""
+
+
 def _set_translations(msg: DanmakuMessage, data: dict[str, Any]) -> None:
     values = data.get("translations")
     if isinstance(values, dict):
@@ -407,7 +418,7 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
     msg = DanmakuMessage(
         kind=kind,
         username=_text(data.get("name")) if event_type != "chat-mirror" else "",
-        face=_text(data.get("avatar")) if event_type != "chat-mirror" else "",
+        face=_avatar_url(data, raw) if event_type != "chat-mirror" else "",
         content=text,
         gift_name=gift_name,
         gift_count=gift_count,

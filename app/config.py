@@ -103,6 +103,7 @@ class ConnectionConfig:
 
 DEFAULT_FEED_URL = "wss://vnpayapi.yldyd.xyz/dmj/v1/events"
 DEFAULT_FEED_TOKEN = ""
+_BUBBLE_DEFAULT_MIGRATED = "bubble_default_migrated"
 # 仅用于识别旧版写入的内置令牌。
 _LEGACY_FEED_TOKEN_SHA256 = "da8bc126f93c73476f69ae999996212b3c7fa0af1075b8446a512d28a75e4e0e"
 
@@ -530,6 +531,14 @@ class ConfigStore:
                 raw = json.loads(self.config_path.read_text(encoding="utf-8"))
             except Exception:
                 raw = {}
+        migrated = False
+        appearance = raw.get("appearance") if isinstance(raw, dict) else None
+        if isinstance(appearance, dict) and raw.get(_BUBBLE_DEFAULT_MIGRATED) is not True:
+            if appearance.get("bubble_style") == "px_frame":
+                appearance["bubble_style"] = normalize_bubble_style("")
+            raw[_BUBBLE_DEFAULT_MIGRATED] = True
+            migrated = True
+
         cfg = AppConfig.from_dict(raw)
         feed = raw.get("feed") if isinstance(raw, dict) else None
         if (
@@ -540,6 +549,8 @@ class ConfigStore:
             cfg.feed.token = ""
             cfg.feed.token_user_supplied = False
             feed["token"] = ""
+            migrated = True
+        if migrated:
             try:
                 _atomic_write(self.config_path, json.dumps(raw, ensure_ascii=False, indent=2))
             except OSError:
@@ -548,7 +559,9 @@ class ConfigStore:
 
     def save(self, cfg: AppConfig) -> bool:
         try:
-            _atomic_write(self.config_path, json.dumps(cfg.to_dict(), ensure_ascii=False, indent=2))
+            payload = cfg.to_dict()
+            payload[_BUBBLE_DEFAULT_MIGRATED] = True
+            _atomic_write(self.config_path, json.dumps(payload, ensure_ascii=False, indent=2))
         except Exception:
             return False
         return True

@@ -30,7 +30,7 @@ from .models import (
     SuperChatDeletion,
 )
 from .services.feed_service import FeedService
-from .ui.avatar import AvatarLoader, NativeEmoteLoader
+from .ui.avatar import AvatarLoader
 from .ui.hotkeys import HotkeyManager
 from .ui.icon import app_icon
 from .ui.overlay import OverlayWindow
@@ -70,9 +70,9 @@ class MilkyApplication(QObject):
         self._stream_hidden = False
         self._stream_enabled_prev: bool | None = None
 
-        self.avatar_loader = AvatarLoader(parent=self)
+        self.avatar_loader = AvatarLoader(parent=self, retry_transient=True)
         # 表情图单独一份缓存：数量多、体积小，容量给大一些
-        self.emote_loader = NativeEmoteLoader(capacity=800, parent=self)
+        self.emote_loader = AvatarLoader(capacity=800, parent=self)
         self.overlay = OverlayWindow(self.cfg, self.avatar_loader, self.emote_loader)
         # 推流窗口 = 主窗画面的不透明镜像，给 OBS 做窗口采集
         self.stream = StreamWindow(self.overlay.view, self.cfg)
