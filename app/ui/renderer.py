@@ -46,6 +46,7 @@ from .theme import (
 
 NATIVE_EMOTE_KEY = "[原生表情]"
 GIFT_ICON_KEY = "[礼物图标]"
+_PAID_EFFECT_FOOTER = 14.0
 _LIGHT_BUBBLE_LEVEL = 176
 _LIGHT_BUBBLE_BODY = "#192946"
 _LIGHT_BUBBLE_SECONDARY = "#25385F"
@@ -187,6 +188,7 @@ class VisualItem:
         "bare_fx_rect",
         "_window_variants",
         "sc_countdown",
+        "gift_fx_x",
     )
 
     def __init__(
@@ -204,6 +206,7 @@ class VisualItem:
         bare_fx_rect: QRectF | None = None,
         window_variants: dict[str, PaintedVariant] | None = None,
         sc_countdown: ScCountdown | None = None,
+        gift_fx_x: float | None = None,
     ):
         self.msg = msg
         self.pixmap = pixmap
@@ -215,6 +218,7 @@ class VisualItem:
         self.trans_windows = tuple(trans_windows)
         self._window_variants = window_variants
         self.sc_countdown = sc_countdown
+        self.gift_fx_x = gift_fx_x
         self.bare_pixmap = bare_pixmap if bare_pixmap is not None else pixmap
         self.bare_height = float(height if bare_height is None else bare_height)
         self.bare_width = float(width if bare_width is None else bare_width)
@@ -645,6 +649,11 @@ def render_item(
     light_ink_edges = (light_ink_outline, min(outline_width, 1.0), None, 0.0)
     body_edges = (outline, body_outline_width, body_shadow, body_shadow_offset)
 
+    effect_footer = 0.0
+    if ap.paid_entry_effect and paid_effect_duration(msg):
+        ink_overhang = max(outline_width, shadow_offset)
+        effect_footer = _PAID_EFFECT_FOOTER + max(0.0, ink_overhang - vertical_padding)
+
     hints = QPainter.Antialiasing | QPainter.SmoothPixmapTransform
     if not pixel_text:
         # 点阵字一旦被平滑就糊成灰边，像素感全无
@@ -663,7 +672,8 @@ def render_item(
         bubble_content_w = max(content_w, used_width) if soft_bubble else content_w
         trans_height = translation_gap + trans_block.height if trans_block is not None else 0.0
         w = _fit_width(max(used_width, bubble_content_w + box_pad_x * 2.0))
-        h = float(max(24, math.ceil(max(height_body_only + trans_height, height_floor))))
+        content_height = max(24.0, height_body_only + trans_height, height_floor)
+        h = float(math.ceil(content_height + effect_footer))
 
         pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
         pm.setDevicePixelRatio(dpr)
@@ -820,6 +830,7 @@ def render_item(
         bare_fx_rect=bare_fx_rect,
         window_variants=window_variants,
         sc_countdown=sc_countdown,
+        gift_fx_x=text_x + gift_width / 2.0 if msg.kind == KIND_GIFT else None,
     )
 
 
@@ -1604,85 +1615,100 @@ def paid_effect_duration(msg: DanmakuMessage) -> float:
     return _PAID_EFFECT_SECONDS.get(msg.kind, 0.0)
 
 
-def draw_paid_effect(
-    painter: QPainter, rect: QRectF, msg: DanmakuMessage, cfg: AppConfig, progress: float
-) -> None:
-    """实时绘制卡片边缘的短动效，沿用各窗口的卡片尺寸。"""
-    ap = cfg.appearance
-    color = accent_color(msg, cfg)
-    radius = max(0.0, min(float(ap.item_radius), rect.width() / 2.0, rect.height() / 2.0))
-    strength = min(1.0, progress * 8.0) * (1.0 - progress) ** 1.2
-    edge = rect.adjusted(1.0, 1.0, -1.0, -1.0)
-    clip = QPainterPath()
-    clip.addRoundedRect(rect, radius, radius)
+def paid_effect_bounds(card: QRectF) -> QRectF:
+    """返回卡片底部的动效区，排版已给正文及其描边、阴影留足空间。"""
+    return card.adjusted(10.0, card.height() - _PAID_EFFECT_FOOTER + 2.0, -10.0, -3.0)
 
+
+def _draw_gift_sparks(
+    painter: QPainter, bounds: QRectF, color: QColor, count: int,
+    origin: float | None, progress: float, strength: float,
+) -> None:
+    # 从礼物图标下方散开，礼物数量越多，星点越密。
+    x_start = bounds.left() + bounds.width() * 0.22 if origin is None else origin
+    x_start = max(bounds.left() + 5.0, min(x_start, bounds.right() - 5.0))
+    y_start = bounds.center().y()
+    core = color.lighter(145)
+    for index in range(4 + min(4, max(0, count - 1))):
+        age = progress - index * 0.042
+        if age <= 0.0:
+            continue
+        target = bounds.left() + 3.0 if index % 3 == 2 else bounds.right() - 3.0
+        travel = (1.0 - (1.0 - age) ** 2) * (0.42 + index * 0.075)
+        x = x_start + (target - x_start) * travel
+        y = y_start + (index % 3 - 1) * 1.5 * math.sin(age * math.pi)
+        size = (3.5 if index % 2 == 0 else 2.2) * (1.0 - age * 0.55)
+        star = QPainterPath()
+        star.moveTo(x, y - size)
+        star.quadTo(x + 0.7, y - 0.7, x + size, y)
+        star.quadTo(x + 0.7, y + 0.7, x, y + size)
+        star.quadTo(x - 0.7, y + 0.7, x - size, y)
+        star.quadTo(x - 0.7, y - 0.7, x, y - size)
+        star.closeSubpath()
+        alpha = round(255 * strength * min(1.0, age * 15.0))
+        painter.fillPath(star, with_alpha(core, alpha))
+
+
+def _draw_sc_sweep(
+    painter: QPainter, bounds: QRectF, color: QColor, progress: float, strength: float,
+) -> None:
+    # 从左往右扫过底边，SC 的金额和倒计时留在上方原位。
+    track = bounds.adjusted(0.0, 2.5, 0.0, -2.5)
+    path = _rounded_path(track, track.height() / 2.0)
+    painter.fillPath(path, with_alpha(color.darker(170), round(135 * strength)))
+    span = min(52.0, bounds.width() * 0.28)
+    x = bounds.left() - span + progress * (bounds.width() + span * 2.0)
+    light = QLinearGradient(x - span, 0.0, x + span, 0.0)
+    light.setColorAt(0.0, with_alpha(color, 0))
+    light.setColorAt(0.35, with_alpha(color, round(140 * strength)))
+    light.setColorAt(0.58, with_alpha(color.lighter(160), round(255 * strength)))
+    light.setColorAt(1.0, with_alpha(color, 0))
+    painter.fillPath(path, QBrush(light))
+
+
+def _draw_guard_wings(
+    painter: QPainter, bounds: QRectF, color: QColor, level: int, progress: float, strength: float,
+) -> None:
+    # 舰长、提督、总督的翼纹从中心向两边展开，层数按等级递增。
+    center = bounds.center()
+    layers = {1: 3, 2: 2}.get(level, 1)
+    for index in range(layers):
+        age = progress - index * 0.10
+        if age <= 0.0:
+            continue
+        unfold = 1.0 - (1.0 - min(1.0, age * 3.5)) ** 3
+        width = bounds.width() * (0.40 - index * 0.075) * unfold
+        y = center.y() + (index - (layers - 1) / 2.0) * 2.4
+        tip = center.x()
+        wing = QPainterPath()
+        wing.moveTo(tip - width, y - 1.2)
+        wing.lineTo(tip - width * 0.30, y - 1.2)
+        wing.lineTo(tip, y + 1.2)
+        wing.lineTo(tip + width * 0.30, y - 1.2)
+        wing.lineTo(tip + width, y - 1.2)
+        alpha = round(245 * strength * min(1.0, age * 10.0))
+        tint = with_alpha(color.lighter(148 - index * 10), alpha)
+        painter.strokePath(wing, QPen(tint, 1.65, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+
+
+def draw_paid_effect(
+    painter: QPainter, bounds: QRectF, msg: DanmakuMessage, cfg: AppConfig, progress: float,
+    *, gift_origin: float | None = None,
+) -> None:
+    """绘制单条付费互动的短动效，严格裁剪在排版预留的区域内。"""
+    strength = min(1.0, progress * 12.0) * (1.0 - progress) ** 0.70
+    color = accent_color(msg, cfg)
     painter.save()
     try:
-        painter.setClipPath(clip, Qt.IntersectClip)
-        painter.setBrush(Qt.NoBrush)
+        painter.setClipRect(bounds, Qt.IntersectClip)
         if msg.kind == KIND_GIFT:
-            # 星芒从右上角沿两条边散开，留开正文和译文。
-            painter.setPen(QPen(with_alpha(color, round(125 * strength)), 1.5))
-            painter.drawRoundedRect(edge, radius, radius)
-            inset = max(3.0, min(6.0, float(ap.item_padding) * 0.55))
-            for index in range(7):
-                age = progress - index * 0.035
-                if age <= 0.0:
-                    continue
-                travel = (12.0 + index * 4.5) * (1.0 - (1.0 - age) ** 2)
-                x = rect.right() - inset
-                y = rect.top() + inset
-                if index % 2 == 0:
-                    x -= travel
-                else:
-                    y += travel
-                size = (3.6 - 0.23 * index) * (1.0 - age * 0.65)
-                star = QPainterPath()
-                star.moveTo(x, y - size)
-                star.quadTo(x + size * 0.20, y - size * 0.20, x + size, y)
-                star.quadTo(x + size * 0.20, y + size * 0.20, x, y + size)
-                star.quadTo(x - size * 0.20, y + size * 0.20, x - size, y)
-                star.quadTo(x - size * 0.20, y - size * 0.20, x, y - size)
-                star.closeSubpath()
-                opacity = round(250 * strength * min(1.0, age * 14.0))
-                painter.fillPath(star, with_alpha(color.lighter(158), opacity))
+            _draw_gift_sparks(painter, bounds, color, msg.gift_count, gift_origin, progress, strength)
         elif msg.kind == KIND_SUPER_CHAT:
-            # 金色光带斜向扫过卡片的上下沿，亮芯跟随边框移动。
-            span = max(28.0, min(110.0, rect.width() * 0.33))
-            x = rect.left() - span + progress * (rect.width() + span * 2.0)
-            light = QLinearGradient(x - span, rect.bottom(), x + span, rect.top())
-            light.setColorAt(0.0, with_alpha(color, 0))
-            light.setColorAt(0.38, with_alpha(color, round(120 * strength)))
-            light.setColorAt(0.55, with_alpha(color.lighter(170), round(250 * strength)))
-            light.setColorAt(0.75, with_alpha(color, round(110 * strength)))
-            light.setColorAt(1.0, with_alpha(color, 0))
-            brush = QBrush(light)
-            painter.setPen(QPen(brush, 2.2))
-            painter.drawRoundedRect(edge, radius, radius)
-            band = max(1.0, min(5.0, float(ap.item_padding) - 2.0))
-            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), band), brush)
-            painter.fillRect(QRectF(rect.left(), rect.bottom() - band, rect.width(), band), brush)
-        else:
-            # 舰长、提督和总督依次叠加冷蓝、紫、金的扩散边环。
-            guard_color = {
-                3: ap.bubble_color_captain,
-                2: ap.bubble_color_admiral,
-                1: ap.bubble_color_governor,
-            }.get(msg.guard_level)
-            if guard_color:
-                color = qcolor(guard_color)
-            ring_count = {1: 3, 2: 2}.get(msg.guard_level, 1)
-            rim = max(1.0, min(6.0, float(ap.item_padding) - 2.0))
-            for index in range(ring_count):
-                age = progress - index * 0.14
-                if age <= 0.0:
-                    continue
-                inset = 1.0 + rim * (1.0 - age) ** 2
-                opacity = round(245 * min(1.0, age * 12.0) * (1.0 - progress))
-                line = rect.adjusted(inset, inset, -inset, -inset)
-                ring_radius = max(0.0, radius - inset)
-                painter.setPen(QPen(with_alpha(color.lighter(174), opacity), 1.4 + 0.4 * index))
-                painter.drawRoundedRect(line, ring_radius, ring_radius)
+            _draw_sc_sweep(painter, bounds, color, progress, strength)
+        elif msg.kind == KIND_GUARD:
+            if msg.guard_level in (1, 2, 3):
+                color = qcolor(_guard_bubble_color(cfg.appearance, msg))
+            _draw_guard_wings(painter, bounds, color, msg.guard_level, progress, strength)
     finally:
         painter.restore()
 

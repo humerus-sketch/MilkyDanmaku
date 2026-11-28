@@ -16,12 +16,12 @@ from ..models import KIND_DANMAKU, KIND_SUPER_CHAT, DanmakuMessage
 from .avatar import AvatarLoader
 from .badge import draw_guard_fx
 from .renderer import (
-    GIFT_ICON_KEY, NATIVE_EMOTE_KEY, VisualItem, draw_paid_effect, paid_effect_duration, render_item,
+    GIFT_ICON_KEY, NATIVE_EMOTE_KEY, VisualItem, draw_paid_effect, paid_effect_bounds,
+    paid_effect_duration, render_item,
 )
 
 # 大航海牌与付费条目动效共用刷新节拍（≈30fps）。
 FX_FRAME_MS = 33
-MAX_VISIBLE_PAID_EFFECTS = 4
 
 # 新弹幕淡入：不是「啪」地整条出现，而是在 0.45 秒里由淡转实，
 # 配合滚动缓动一起用，观感柔和很多
@@ -182,7 +182,7 @@ class DanmakuView(QWidget):
                     ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
                     alpha = ratio * ratio * (3.0 - 2.0 * ratio)
                 age = now - item.born
-                if age < FADE_IN_SECONDS:
+                if age < FADE_IN_SECONDS and not item.msg.is_special():
                     ratio = max(0.0, age / FADE_IN_SECONDS)
                     ease = ratio * ratio * (3.0 - 2.0 * ratio)
                     alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
@@ -679,11 +679,10 @@ class DanmakuView(QWidget):
         right_align = ap.align_right
         now = time.monotonic()
         phase = self._fx_phase
-        paid_effects = 0
+        visible_rect = QRectF(0.0, inset, view_width, max(0.0, view_height - inset))
+        paid_effects: dict[str, tuple[VisualItem, QRectF, float, float, float | None]] = {}
         if inset:
-            painter.setClipRect(
-                0, int(inset), int(view_width), max(0, int(view_height - inset))
-            )
+            painter.setClipRect(visible_rect, Qt.IntersectClip)
 
         for item in reversed(self._items):
             if _sc_expired(item.msg, now):
@@ -696,7 +695,7 @@ class DanmakuView(QWidget):
                     ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
                     alpha = ratio * ratio * (3.0 - 2.0 * ratio)  # smoothstep：两端都平缓
                 age = now - item.born
-                if age < FADE_IN_SECONDS:
+                if age < FADE_IN_SECONDS and not item.msg.is_special():
                     ratio = max(0.0, age / FADE_IN_SECONDS)
                     ease = ratio * ratio * (3.0 - 2.0 * ratio)
                     alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
@@ -706,14 +705,16 @@ class DanmakuView(QWidget):
                     painter.drawPixmap(QPointF(x, top), pixmap)
                     if item.sc_countdown is not None:
                         item.sc_countdown.draw(painter, x, top, item_w, now)
-                    if ap.paid_entry_effect and paid_effects < MAX_VISIBLE_PAID_EFFECTS:
+                    if ap.paid_entry_effect and item.msg.is_special():
                         duration = paid_effect_duration(item.msg)
                         if 0.0 <= age < duration:
-                            draw_paid_effect(
-                                painter, QRectF(x, top, item_w, item_h),
-                                item.msg, self._cfg, age / duration,
-                            )
-                            paid_effects += 1
+                            lane = paid_effect_bounds(QRectF(x, top, item_w, item_h))
+                            if visible_rect.intersects(lane):
+                                gift_origin = x + item.gift_fx_x if item.gift_fx_x is not None else None
+                                # 从新到旧遍历，每类只保留最早仍在画面内的动效。
+                                paid_effects[item.msg.kind] = (
+                                    item, lane, age / duration, alpha, gift_origin,
+                                )
                     if ap.guard_effect and fx_rect is not None:
                         draw_guard_fx(
                             painter, fx_rect.translated(x, top), item.msg.guard_level, phase, age
@@ -721,6 +722,18 @@ class DanmakuView(QWidget):
             cursor -= item_h + ap.item_spacing
             if cursor < -200:
                 break
+
+        if paid_effects:
+            painter.save()
+            try:
+                painter.setClipRect(visible_rect, Qt.IntersectClip)
+                for item, lane, progress, alpha, gift_origin in paid_effects.values():
+                    painter.setOpacity(alpha)
+                    draw_paid_effect(
+                        painter, lane, item.msg, self._cfg, progress, gift_origin=gift_origin,
+                    )
+            finally:
+                painter.restore()
 
     @property
     def paint_seq(self) -> int:
@@ -841,8 +854,10 @@ class DanmakuView(QWidget):
     # 新弹幕淡入
     def _sync_fade(self) -> None:
         """有条目还在淡入期且窗口可见时启动时钟，驱动 alpha 逐帧爬满。"""
+        now = time.monotonic()
         want = self._is_displayed() and any(
-            time.monotonic() - item.born < FADE_IN_SECONDS for item in self._items
+            not item.msg.is_special() and now - item.born < FADE_IN_SECONDS
+            for item in self._items
         )
         if want and not self._fade_timer.isActive():
             self._fade_timer.start()
@@ -851,7 +866,10 @@ class DanmakuView(QWidget):
 
     def _tick_fade(self) -> None:
         now = time.monotonic()
-        if not any(now - item.born < FADE_IN_SECONDS for item in self._items):
+        if not any(
+            not item.msg.is_special() and now - item.born < FADE_IN_SECONDS
+            for item in self._items
+        ):
             # 淡入刚走完，补一帧让最后一条以满 alpha(1.0) 定格，再停表
             self._request_repaint()
             self._fade_timer.stop()
