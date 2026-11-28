@@ -46,7 +46,7 @@ from .theme import (
 NATIVE_EMOTE_KEY = "[原生表情]"
 _LIGHT_BUBBLE_LEVEL = 176
 _LIGHT_BUBBLE_BODY = "#192946"
-_LIGHT_BUBBLE_SECONDARY = "#334B87"
+_LIGHT_BUBBLE_SECONDARY = "#25385F"
 
 
 class TransLayout:
@@ -368,7 +368,6 @@ def render_item(
         bubble
         and bubble_style not in PIXEL_BUBBLE_STYLES
         and bubble_fill.lightness() >= _LIGHT_BUBBLE_LEVEL
-        and ap.bubble_opacity >= 72
     )
     vertical_padding = min(padding, 5.0) if soft_bubble else padding
     height = vertical_padding * 2.0
@@ -464,10 +463,16 @@ def render_item(
     # 像素款自带底色（白底 / 黑底 / 深蓝底），字色必须跟着底色走，
     # 否则白底上飘白字、蓝底上压黑字，两种都看不清。
     px_colors = pixel_text_colors(bubble_style) if bubble else None
+    body_uses_dark_ink = light_bubble and body_color == qcolor(AppearanceConfig.text_color)
     if px_colors is not None:
         body_color = qcolor(px_colors[0])
-    elif light_bubble and body_color == qcolor(AppearanceConfig.text_color):
+    elif body_uses_dark_ink:
         body_color = QColor(_LIGHT_BUBBLE_BODY)
+
+    trans_color = qcolor(px_colors[1] if px_colors is not None else ap.trans_color)
+    translation_uses_dark_ink = light_bubble and trans_color == qcolor(AppearanceConfig.trans_color)
+    if translation_uses_dark_ink:
+        trans_color = QColor(_LIGHT_BUBBLE_SECONDARY)
 
     def body_emote_size(emote: Emote) -> tuple[float, float]:
         width, height = _emote_size(emote, ap.font_size, body_width)
@@ -515,12 +520,19 @@ def render_item(
         shadow = None
         shadow_offset = 0.0
 
-    solid_soft_bubble = soft_bubble and ap.bubble_opacity >= 70
+    solid_soft_bubble = soft_bubble and not light_bubble and ap.bubble_opacity >= 70
     body_outline_width = min(outline_width, 1.0) if solid_soft_bubble else outline_width
-    if light_bubble:
-        body_outline_width = 0.0
-    body_shadow = None if solid_soft_bubble or light_bubble else shadow
+    body_shadow = None if solid_soft_bubble else shadow
     body_shadow_offset = shadow_offset if body_shadow is not None else 0.0
+
+    # 浅色气泡始终使用同一深色墨色。底色淡去时，逐渐补上一道浅色细边。
+    light_ink_outline = None
+    if light_bubble and outline is not None:
+        strength = max(0.0, min(1.0, (90.0 - ap.bubble_opacity) / 40.0))
+        if strength:
+            light_ink_outline = with_alpha(QColor("#F4F7FF"), round(220 * strength))
+    light_ink_edges = (light_ink_outline, min(outline_width, 1.0), None, 0.0)
+    body_edges = (outline, body_outline_width, body_shadow, body_shadow_offset)
 
     hints = QPainter.Antialiasing | QPainter.SmoothPixmapTransform
     if not pixel_text:
@@ -602,6 +614,7 @@ def render_item(
                     shadow=body_shadow if soft_bubble else shadow,
                     shadow_offset=body_shadow_offset if soft_bubble else shadow_offset,
                     soft_bubble=soft_bubble, light_bubble=soft_bubble and light_bubble,
+                    light_ink_outline=light_ink_outline,
                 )
             cy += header_space + bubble_lift_px + box_pad_y
 
@@ -610,10 +623,7 @@ def render_item(
                 text_x + box_pad_x,
                 cy,
                 body_color,
-                outline,
-                body_outline_width,
-                body_shadow,
-                body_shadow_offset,
+                *(light_ink_edges if body_uses_dark_ink else body_edges),
             )
             cy += body_block.height
 
@@ -626,21 +636,17 @@ def render_item(
                     painter.setPen(QPen(line_color, 1.0))
                     painter.drawLine(QPointF(line_x, line_y), QPointF(line_x + content_w, line_y))
                 cy += translation_gap
-                trans_color = qcolor(px_colors[1] if px_colors is not None else ap.trans_color)
-                if light_bubble and trans_color == qcolor(AppearanceConfig.trans_color):
-                    trans_color = QColor(_LIGHT_BUBBLE_SECONDARY)
-                if placeholder:
-                    trans_color = with_alpha(trans_color, 170 if px_colors is not None else 150)
+                display_trans_color = (
+                    with_alpha(trans_color, 170 if px_colors is not None else 150)
+                    if placeholder else trans_color
+                )
                 trans = TransLayout(
                     trans_block,
                     trans_x,
                     cy,
                     trans_w,
-                    trans_color,
-                    outline,
-                    body_outline_width,
-                    body_shadow,
-                    body_shadow_offset,
+                    display_trans_color,
+                    *(light_ink_edges if translation_uses_dark_ink else body_edges),
                 )
                 trans.draw(painter)
 
@@ -1620,6 +1626,7 @@ def _draw_header(
     shadow_offset: float,
     soft_bubble: bool,
     light_bubble: bool,
+    light_ink_outline: QColor | None,
 ) -> QRectF | None:
     """绘制头部，返回粉丝牌的矩形（大航海牌会据此叠加动画特效）。"""
     ap = cfg.appearance
@@ -1657,6 +1664,11 @@ def _draw_header(
             name_color = qcolor(ap.guard_color)
         elif soft_bubble and name_color == qcolor(AppearanceConfig.name_color):
             name_color = QColor("#273A66" if light_bubble else "#DCE7F6")
+            if light_bubble:
+                outline = light_ink_outline
+                outline_width = min(outline_width, 1.0)
+                shadow = None
+                shadow_offset = 0.0
         name_block.draw(
             painter,
             cursor,
@@ -1673,16 +1685,23 @@ def _draw_header(
         start = max(cursor, right_edge - time_w)
         # 空间实在不够就不画时间，避免和用户名叠在一起
         if start + time_w <= right_edge + 1.0:
-            painter.setFont(time_font)
             time_color = qcolor(ap.text_color)
             if light_bubble and time_color == qcolor(AppearanceConfig.text_color):
-                time_color = QColor(_LIGHT_BUBBLE_SECONDARY)
-            painter.setPen(with_alpha(time_color, 190 if light_bubble else 160))
-            painter.drawText(
-                QRectF(start, y, right_edge - start, height),
-                int(Qt.AlignRight | Qt.AlignVCenter),
-                time_text,
-            )
+                time_block = TextBlock(time_text, time_font, time_w, 0)
+                time_block.draw(
+                    painter, right_edge - time_block.natural_width(time_w),
+                    y + (height - time_block.height) / 2.0,
+                    with_alpha(QColor(_LIGHT_BUBBLE_SECONDARY), 190),
+                    light_ink_outline, min(outline_width, 1.0),
+                )
+            else:
+                painter.setFont(time_font)
+                painter.setPen(with_alpha(time_color, 190 if light_bubble else 160))
+                painter.drawText(
+                    QRectF(start, y, right_edge - start, height),
+                    int(Qt.AlignRight | Qt.AlignVCenter),
+                    time_text,
+                )
 
     return fx_rect
 

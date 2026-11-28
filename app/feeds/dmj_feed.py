@@ -434,6 +434,7 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
     if medal_name and medal_level > 0 and wearing_medal not in (False, 0, "0"):
         msg.medal_name = medal_name
         msg.medal_level = medal_level
+    timestamp = _number(frame.get("serverTime")) / 1000
     if kind == KIND_GIFT and data.get("paid") not in (False, 0, "0"):
         gift_price = data.get("rPrice")
         if gift_price is None:
@@ -441,8 +442,14 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
         msg.gift_price = _number(gift_price) / 1000
     elif kind == KIND_SUPER_CHAT:
         msg.sc_price = _number(data.get("amount"))
+        # DMJ 投影给毫秒，旧消息里的平台 end_time 仍是 Unix 秒。
+        expires_at = _number(data.get("endsAt")) / 1000 or _number(raw.get("end_time"))
+        if expires_at:
+            remaining = expires_at - (timestamp or time.time())
+            if remaining <= 0:
+                return None
+            msg.sc_deadline = time.monotonic() + remaining
     _set_display_id(msg, event_type, data)
-    timestamp = _number(frame.get("serverTime")) / 1000
     if timestamp and abs(timestamp - time.time()) < 3600:
         msg.timestamp = timestamp
     _set_translations(msg, data)

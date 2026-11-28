@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import time
+from collections.abc import Callable
+from itertools import chain
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QTimer, QVariantAnimation, Qt
 from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
@@ -37,6 +40,11 @@ MAX_RETAINED_LIVE = 60
 MAX_RETAINED_INTERACTIONS = 12
 MAX_RETAINED_BACKFILL = 24
 MAX_REPAINT_ON_ASSET = 4
+MAX_TIMER_INTERVAL_MS = 2_147_483_647
+
+
+def _sc_expired(msg: DanmakuMessage, now: float) -> bool:
+    return msg.sc_deadline is not None and msg.sc_deadline <= now
 
 
 def _chat_key(msg: DanmakuMessage) -> tuple[str, int] | None:
@@ -97,6 +105,12 @@ class DanmakuView(QWidget):
         self._drain_timer.setInterval(DRAIN_INTERVAL_MS)
         self._drain_timer.timeout.connect(self._drain_pending)
 
+        # 两窗的待绘制与在屏 SC 共用一个到期时钟。
+        self._sc_expiry_timer = QTimer(self)
+        self._sc_expiry_timer.setSingleShot(True)
+        self._sc_expiry_timer.setTimerType(Qt.TimerType.PreciseTimer)
+        self._sc_expiry_timer.timeout.connect(self._expire_super_chats)
+
         # 新弹幕淡入时钟：只要有条目还在 0.45s 淡入期内就跑，走完自动停
         self._fade_timer = QTimer(self)
         self._fade_timer.setInterval(FADE_FRAME_MS)
@@ -148,13 +162,15 @@ class DanmakuView(QWidget):
         view_height = self.height() / zoom
         margin = float(ap.content_margin)
         inset = float(self._top_inset)
-        cursor = view_height - margin + self._scroll
+        cursor = view_height - margin + (0.0 if target == "stream" else self._scroll)
         fade = min(90.0, max(26.0, view_height * 0.16))
         right_align = ap.align_right
         split = self._split_trans()
         now = time.monotonic()
         entries: list[tuple] = []
         for item in reversed(self._items):
+            if _sc_expired(item.msg, now):
+                continue
             _, item_w, item_h, _ = item.variant(target, split)
             top = cursor - item_h + self._shift
             if top < view_height + 40 and top + item_h > inset - 40:
@@ -210,6 +226,7 @@ class DanmakuView(QWidget):
         self._asset_refresh_ids.clear()
         self._pending_backfill.clear()
         self._drain_timer.stop()
+        self._sc_expiry_timer.stop()
         self._anim.stop()
         self._fade_timer.stop()
         self._shift = 0.0
@@ -226,11 +243,32 @@ class DanmakuView(QWidget):
                 and msg.sc_id in sc_ids
             )
 
-        self._pending = [msg for msg in self._pending if not recalled(msg)]
+        self._remove_sc_items(recalled)
+        self._sync_sc_expiry()
+
+    def _expire_super_chats(self) -> None:
+        now = time.monotonic()
+        self._remove_sc_items(lambda msg: _sc_expired(msg, now))
+        self._sync_sc_expiry()
+
+    def _sync_sc_expiry(self) -> None:
+        messages = chain(self._pending, (item.msg for item in self._items))
+        deadline = min(
+            (msg.sc_deadline for msg in messages if msg.sc_deadline is not None),
+            default=None,
+        )
+        if deadline is None:
+            self._sc_expiry_timer.stop()
+            return
+        delay_ms = min(MAX_TIMER_INTERVAL_MS, (deadline - time.monotonic()) * 1000)
+        self._sc_expiry_timer.start(max(1, math.ceil(delay_ms)))
+
+    def _remove_sc_items(self, should_remove: Callable[[DanmakuMessage], bool]) -> None:
+        self._pending = [msg for msg in self._pending if not should_remove(msg)]
         if not self._pending and not (self._pending_backfill or self._asset_refresh_ids):
             self._drain_timer.stop()
 
-        kept = [item for item in self._items if not recalled(item.msg)]
+        kept = [item for item in self._items if not should_remove(item.msg)]
         if len(kept) == len(self._items):
             return
         anchor = self._scroll_anchor()
@@ -300,6 +338,8 @@ class DanmakuView(QWidget):
     # ------------------------------------------------------------------
     def add_message(self, msg: DanmakuMessage) -> None:
         """按到达顺序入队，普通消息与付费互动分别限量。"""
+        if msg.sc_deadline is not None and _sc_expired(msg, time.monotonic()):
+            return
         key = _chat_key(msg)
         if key is not None:
             self._pending_backfill.pop(key, None)
@@ -316,6 +356,8 @@ class DanmakuView(QWidget):
             self._pending.pop(same_kind[0])
             self._dropped += 1
         self._pending.append(msg)
+        if msg.sc_deadline is not None:
+            self._sync_sc_expiry()
         if not self._drain_timer.isActive():
             self._drain_timer.start()
 
@@ -399,6 +441,8 @@ class DanmakuView(QWidget):
         self._request_repaint()
 
     def _insert_live(self, msg: DanmakuMessage) -> tuple[VisualItem | None, bool]:
+        if msg.sc_deadline is not None and _sc_expired(msg, time.monotonic()):
+            return None, False
         old = self._by_id.get(msg.msg_id)
         key = _chat_key(msg)
         if old is None and key is not None:
@@ -606,7 +650,7 @@ class DanmakuView(QWidget):
         margin = float(ap.content_margin)
         inset = float(self._top_inset)
         # 回翻时整摞内容往下推，最旧的那条就从上方进入视野
-        cursor = view_height - margin + self._scroll
+        cursor = view_height - margin + (0.0 if target == "stream" else self._scroll)
         # 顶部淡出区略放宽，弹幕是「慢慢化开」而不是走到边上被切掉
         fade = min(90.0, max(26.0, view_height * 0.16))
         right_align = ap.align_right
@@ -619,6 +663,8 @@ class DanmakuView(QWidget):
             )
 
         for item in reversed(self._items):
+            if _sc_expired(item.msg, now):
+                continue
             pixmap, item_w, item_h, fx_rect = item.variant(target, split)
             top = cursor - item_h + self._shift
             if top < view_height + 40 and top + item_h > inset - 40:

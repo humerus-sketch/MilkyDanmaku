@@ -95,6 +95,7 @@ class DanmakuMessage:
     instance_id: str = ""
     sc_id: str = ""
     sequence: int = 0
+    sc_deadline: float | None = None  # 本机单调时钟上的 SC 到期时刻
 
     # ------------------------------------------------------------------
     def display_name(self) -> str:
