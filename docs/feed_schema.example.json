@@ -1,0 +1,24 @@
+{
+  "name": "example-v1",
+  "unwrap": "data",
+  "kind": "type",
+  "kind_map": {
+    "danmaku": "danmaku",
+    "chat": "danmaku",
+    "gift": "gift",
+    "super_chat": "super_chat",
+    "guard": "guard",
+    "enter": "enter"
+  },
+  "text": "content",
+  "username": "user.name",
+  "uid": "user.uid",
+  "face": "user.avatar",
+  "event_id": "id",
+  "timestamp": "ts",
+  "time_unit": "ms",
+  "gift_name": "gift.name",
+  "gift_count": "gift.num",
+  "sc_price": "price",
+  "guard_level": "level"
+}

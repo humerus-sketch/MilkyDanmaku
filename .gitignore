@@ -1,0 +1,22 @@
+# 运行产物
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.spec.bak
+
+# 个人配置 / 缓存
+userdata/
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 开发调试
+_check*.png
+_ov_*.png

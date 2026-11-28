@@ -1,0 +1,919 @@
+"""弹幕列表视图：自下而上堆叠 + 滚动动画（纯绘制，无子控件）。"""
+
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QEasingCurve, QPointF, QTimer, QVariantAnimation, Qt
+from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QWidget
+
+from ..config import AppConfig
+from ..models import KIND_DANMAKU, KIND_SUPER_CHAT, DanmakuMessage
+from .avatar import AvatarLoader
+from .badge import draw_guard_fx
+from .renderer import NATIVE_EMOTE_KEY, VisualItem, render_item
+
+# 大航海牌特效的刷新节拍（≈30fps，够顺滑又不吃 CPU）
+FX_FRAME_MS = 33
+
+# 新弹幕淡入：不是「啪」地整条出现，而是在 0.45 秒里由淡转实，
+# 配合滚动缓动一起用，观感柔和很多
+FADE_IN_SECONDS = 0.45
+FADE_IN_MIN_ALPHA = 0.25
+# 淡入的 alpha 是 paintEvent 里逐帧现算的，必须有持续重绘才能从 0.25 爬到 1.0。
+# 滚动动画 / 舰长特效都不保证在跑（关了动画、动画提前结束、普通弹幕没特效），
+# 所以要一个专门的短定时器兜底重绘，否则最新一条会永远卡在半透明的暗色上。
+FADE_FRAME_MS = 40
+
+# 每帧共享渲染预算。有付费互动在排队时先处理实时消息。
+DRAIN_INTERVAL_MS = 16
+BATCH_PER_FRAME = 5
+MAX_PENDING = 60
+MAX_PENDING_INTERACTIONS = 32
+MAX_PENDING_BACKFILL = 60
+MAX_RETAINED_LIVE = 60
+MAX_RETAINED_INTERACTIONS = 12
+MAX_RETAINED_BACKFILL = 24
+MAX_REPAINT_ON_ASSET = 4
+
+
+def _chat_key(msg: DanmakuMessage) -> tuple[str, int] | None:
+    if msg.kind == KIND_DANMAKU and msg.sequence > 0:
+        return msg.instance_id, msg.sequence
+    return None
+
+
+class DanmakuView(QWidget):
+    """渲染弹幕列表。新弹幕自底部进入，旧弹幕向上滚动并逐渐淡出。"""
+
+    def __init__(
+        self,
+        cfg: AppConfig,
+        avatar_loader: AvatarLoader,
+        emote_loader: AvatarLoader | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self._cfg = cfg
+        self._loader = avatar_loader
+        self._emotes = emote_loader
+        self._items: list[VisualItem] = []
+        self._by_id: dict[str, VisualItem] = {}
+        self._pending: list[DanmakuMessage] = []
+        self._pending_backfill: dict[tuple[str, int], DanmakuMessage] = {}
+        self._backfilled_ids: set[str] = set()
+        self._emote_refresh_ids: set[str] = set()
+        self._dropped = 0
+        self._shift = 0.0
+        self._top_inset = 0
+        self._solid_bg: QColor | None = None
+        # 预览缩放：只影响绘制与离屏渲染的清晰度，逻辑尺寸（换行宽度）保持不变。
+        # 悬浮窗本体永远是 1.0。
+        self._zoom = 1.0
+        # 滚轮回翻的位移（逻辑像素，0 = 跟着最新一条）。上限由「保留条数」决定，
+        # 老弹幕被 _trim 丢掉之后自然也翻不到了。
+        self._scroll = 0.0
+        # 画面改变时递增，推流窗仅在需要时重绘，主窗隐藏也能继续更新。
+        self._paint_seq = 0
+        self._main_visible = False
+        self._stream_visible = False
+        self._anim = QVariantAnimation(self)
+        # 缓出：起身快、落位慢，避免线性匀速那种「硬拽」的感觉
+        self._anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._anim.valueChanged.connect(self._on_anim)
+        self._anim.finished.connect(self._on_anim_finished)
+
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.setInterval(70)
+        self._resize_timer.timeout.connect(self._rerender_all)
+
+        # 高频弹幕削峰：定时器在同一帧里合并一批消息，只重绘一次
+        self._drain_timer = QTimer(self)
+        self._drain_timer.setInterval(DRAIN_INTERVAL_MS)
+        self._drain_timer.timeout.connect(self._drain_pending)
+
+        # 新弹幕淡入时钟：只要有条目还在 0.45s 淡入期内就跑，走完自动停
+        self._fade_timer = QTimer(self)
+        self._fade_timer.setInterval(FADE_FRAME_MS)
+        self._fade_timer.timeout.connect(self._tick_fade)
+
+        # 舰长牌特效时钟：只有画面上存在大航海牌时才跑
+        self._fx_phase = 0.0
+        self._fx_timer = QTimer(self)
+        self._fx_timer.setInterval(FX_FRAME_MS)
+        self._fx_timer.timeout.connect(self._tick_fx)
+
+        self._loader.loaded.connect(self._on_avatar_loaded)
+        if self._emotes is not None:
+            self._emotes.loaded.connect(self._on_emote_loaded)
+
+    # ------------------------------------------------------------------
+    def set_config(self, cfg: AppConfig) -> None:
+        self._cfg = cfg
+        self._rerender_all()
+
+    def set_zoom(self, zoom: float) -> None:
+        """设置绘制缩放（仅设置面板的预览用，悬浮窗保持 1.0）。
+
+        控件本身会按 zoom 放大（放进滚动区里），但**逻辑尺寸**取 控件尺寸 / zoom，
+        所以放大后只是整体变大、换行位置与 100% 时完全一致；离屏渲染的 dpr 同步乘
+        zoom，放大后文字不会糊。
+        """
+        zoom = max(0.5, min(4.0, float(zoom)))
+        if abs(zoom - self._zoom) < 1e-3:
+            return
+        self._zoom = zoom
+        self._rerender_all()
+
+    @property
+    def zoom(self) -> float:
+        return self._zoom
+
+    def translation_entries(self, target: str = "main") -> list[tuple]:
+        """指定窗口当前视野内的译文行：[(TransLayout, x, y, alpha)]。
+
+        坐标是控件本地像素，算法与 paint_content 一致。现在窗口都直接画整张
+        位图，这个接口留给检查脚本 / 需要单独标注译文的场景。
+        """
+        if not self._items:
+            return []
+        ap = self._cfg.appearance
+        zoom = self._zoom
+        view_width = self.width() / zoom
+        view_height = self.height() / zoom
+        margin = float(ap.content_margin)
+        inset = float(self._top_inset)
+        cursor = view_height - margin + self._scroll
+        fade = min(90.0, max(26.0, view_height * 0.16))
+        right_align = ap.align_right
+        split = self._split_trans()
+        now = time.monotonic()
+        entries: list[tuple] = []
+        for item in reversed(self._items):
+            _, item_w, item_h, _ = item.variant(target, split)
+            top = cursor - item_h + self._shift
+            if top < view_height + 40 and top + item_h > inset - 40:
+                alpha = 1.0
+                if ap.fade_top and top < inset:
+                    ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
+                    alpha = ratio * ratio * (3.0 - 2.0 * ratio)
+                age = now - item.born
+                if age < FADE_IN_SECONDS:
+                    ratio = max(0.0, age / FADE_IN_SECONDS)
+                    ease = ratio * ratio * (3.0 - 2.0 * ratio)
+                    alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
+                layout = item.translation_layout(target, split)
+                if alpha > 0.01 and layout is not None:
+                    x = view_width - margin - item_w if right_align else margin
+                    entries.append((layout, x * zoom, top * zoom, alpha))
+            cursor -= item_h + ap.item_spacing
+            if cursor < -200:
+                break
+        return entries
+
+    def set_solid_background(self, color: QColor | None) -> None:
+        """OBS 采集模式下铺一层不透明底色；None 表示恢复透明。"""
+        self._solid_bg = QColor(color) if color is not None else None
+        if self._solid_bg is None:
+            self.setAutoFillBackground(False)
+            self.setAttribute(Qt.WA_NoSystemBackground, True)
+        else:
+            self.setAttribute(Qt.WA_NoSystemBackground, False)
+            palette = self.palette()
+            palette.setColor(QPalette.Window, self._solid_bg)
+            self.setPalette(palette)
+            self.setAutoFillBackground(True)
+        self._request_repaint()
+
+    def set_top_inset(self, value: int) -> None:
+        """编辑模式下为顶部状态条预留空间，避免遮挡弹幕。"""
+        value = max(0, int(value))
+        if value != self._top_inset:
+            self._top_inset = value
+            self._request_repaint()
+
+    @property
+    def top_inset(self) -> int:
+        """顶部被状态条裁掉的高度（绘制与滚动范围都要避让）。"""
+        return int(self._top_inset)
+
+    def clear(self) -> None:
+        self._items.clear()
+        self._by_id.clear()
+        self._pending.clear()
+        self._backfilled_ids.clear()
+        self._emote_refresh_ids.clear()
+        self._pending_backfill.clear()
+        self._drain_timer.stop()
+        self._anim.stop()
+        self._fade_timer.stop()
+        self._shift = 0.0
+        self._scroll = 0.0
+        self._sync_fx()
+        self._request_repaint()
+
+    def remove_super_chats(self, instance_id: str, sc_ids: set[str]) -> None:
+        """从待绘制队列和双窗共用的列表撤回指定 SC。"""
+        def recalled(msg: DanmakuMessage) -> bool:
+            return (
+                msg.kind == KIND_SUPER_CHAT
+                and msg.instance_id == instance_id
+                and msg.sc_id in sc_ids
+            )
+
+        self._pending = [msg for msg in self._pending if not recalled(msg)]
+        if not self._pending and not (self._pending_backfill or self._emote_refresh_ids):
+            self._drain_timer.stop()
+
+        kept = [item for item in self._items if not recalled(item.msg)]
+        if len(kept) == len(self._items):
+            return
+        anchor = self._scroll_anchor()
+        self._items = kept
+        self._by_id = {item.msg.msg_id: item for item in kept}
+        self._emote_refresh_ids.intersection_update(self._by_id)
+        self._anim.stop()
+        self._shift = 0.0
+        self._restore_scroll_anchor(anchor)
+        self._sync_fade()
+        self._sync_fx()
+        self._request_repaint()
+
+    @property
+    def pending_count(self) -> int:
+        """积压未渲染的条数（调试 / 状态提示用）。"""
+        return len(self._pending) + len(self._pending_backfill)
+
+    @property
+    def dropped_count(self) -> int:
+        return self._dropped
+
+    @property
+    def count(self) -> int:
+        return len(self._items)
+
+    @property
+    def content_height(self) -> float:
+        """整摞弹幕占的高度（含上下留白，逻辑像素）。预览用它决定画布要多大。"""
+        if not self._items:
+            return 0.0
+        spacing = float(self._cfg.appearance.item_spacing)
+        total = sum(self._main_height(item) for item in self._items)
+        total += spacing * max(0, len(self._items) - 1)
+        return total + float(self._cfg.appearance.content_margin) * 2
+
+    @property
+    def history_scroll(self) -> float:
+        """当前回翻位移（0 = 停在最新一条）。"""
+        return self._scroll
+
+    def _max_scroll(self) -> float:
+        """最多能往回翻多少：翻到最旧一条的顶部为止。"""
+        if not self._items:
+            return 0.0
+        spacing = float(self._cfg.appearance.item_spacing)
+        total = sum(self._main_height(item) for item in self._items)
+        total += spacing * max(0, len(self._items) - 1)
+        total += float(self._cfg.appearance.content_margin) + float(self._top_inset)
+        return max(0.0, total - self.height() / self._zoom)
+
+    def scroll_history(self, steps: float) -> bool:
+        """滚轮回翻历史：steps > 0 表示往回（看更早的）。
+
+        返回是否真的移动了——没动的话调用方可以把手势让给别人（比如 Ctrl+滚轮调字号）。
+        """
+        if not self._cfg.appearance.wheel_history:
+            return False
+        step_px = max(36.0, float(self._cfg.appearance.font_size) * 2.0)
+        target = max(0.0, min(self._max_scroll(), self._scroll + steps * step_px))
+        if abs(target - self._scroll) < 0.5:
+            return False
+        self._scroll = target
+        self._request_repaint()
+        return True
+
+    # ------------------------------------------------------------------
+    def add_message(self, msg: DanmakuMessage) -> None:
+        """按到达顺序入队，普通消息与付费互动分别限量。"""
+        key = _chat_key(msg)
+        if key is not None:
+            self._pending_backfill.pop(key, None)
+        if self._find_pending(msg.msg_id) is not None:
+            return
+
+        interaction = msg.is_special()
+        limit = MAX_PENDING_INTERACTIONS if interaction else MAX_PENDING
+        same_kind = [
+            index for index, queued in enumerate(self._pending)
+            if queued.is_special() == interaction
+        ]
+        if len(same_kind) >= limit:
+            self._pending.pop(same_kind[0])
+            self._dropped += 1
+        self._pending.append(msg)
+        if not self._drain_timer.isActive():
+            self._drain_timer.start()
+
+    def backfill_chat(self, messages: tuple[DanmakuMessage, ...]) -> None:
+        """排队补回同场普通弹幕，使用实时消息以外的少量绘制预算。"""
+        known_ids, known_keys = self._known_messages()
+        known_ids.update(msg.msg_id for msg in self._pending_backfill.values())
+        for msg in messages:
+            key = _chat_key(msg)
+            if key is None or key in known_keys or key in self._pending_backfill:
+                continue
+            if msg.msg_id in known_ids:
+                continue
+            self._pending_backfill[key] = msg
+            known_ids.add(msg.msg_id)
+        if len(self._pending_backfill) > MAX_PENDING_BACKFILL:
+            keys = sorted(self._pending_backfill, key=lambda key: key[1])
+            self._pending_backfill = {
+                key: self._pending_backfill[key] for key in keys[-MAX_PENDING_BACKFILL:]
+            }
+        if self._pending_backfill and self._is_displayed() and not self._drain_timer.isActive():
+            self._drain_timer.start()
+
+    def _known_messages(self) -> tuple[set[str], set[tuple[str, int] | None]]:
+        messages = self._pending + [item.msg for item in self._items]
+        return {msg.msg_id for msg in messages}, {_chat_key(msg) for msg in messages}
+
+    def _drain_pending(self) -> None:
+        live_budget = BATCH_PER_FRAME
+        displayed = self._is_displayed()
+        can_render_backfill = displayed and bool(self._pending_backfill)
+        can_refresh_emotes = displayed and bool(self._emote_refresh_ids)
+        if not any(msg.is_special() for msg in self._pending):
+            live_budget -= int(can_render_backfill) + int(can_refresh_emotes)
+        batch = self._pending[:live_budget]
+        self._pending = self._pending[live_budget:]
+        anchor = self._scroll_anchor()
+        start_shift = self._shift
+        first_height = 0.0
+        changed = False
+        for msg in batch:
+            item, appended = self._insert_live(msg)
+            if item is not None:
+                changed = True
+                if appended and not first_height:
+                    first_height = self._main_height(item)
+        remaining = BATCH_PER_FRAME - len(batch)
+        if can_refresh_emotes and remaining:
+            asset_budget = 1 if can_render_backfill else remaining
+            refreshed, assets_changed = self._refresh_emotes(asset_budget)
+            remaining -= refreshed
+            changed = assets_changed or changed
+        if can_render_backfill:
+            changed = self._drain_backfill(remaining) or changed
+        has_background_work = self._pending_backfill or self._emote_refresh_ids
+        if not self._pending and not (displayed and has_background_work):
+            self._drain_timer.stop()
+        if not changed:
+            return
+
+        self._trim()
+        self._restore_scroll_anchor(anchor)
+        if (
+            first_height
+            and self._cfg.appearance.animate
+            and self._is_displayed()
+            and self.width() > 20
+        ):
+            start = start_shift - first_height
+            max_lag = first_height * 2.5 + 40
+            if start < -max_lag:
+                start = -first_height
+            # 一帧只为新到达的实时弹幕启动一次滚动。
+            self._anim.stop()
+            self._anim.setStartValue(float(start))
+            self._anim.setEndValue(0.0)
+            self._anim.setDuration(self._duration(abs(start)))
+            self._anim.start()
+        self._sync_fade()
+        self._sync_fx()
+        self._request_repaint()
+
+    def _insert_live(self, msg: DanmakuMessage) -> tuple[VisualItem | None, bool]:
+        old = self._by_id.get(msg.msg_id)
+        key = _chat_key(msg)
+        if old is None and key is not None:
+            old = next((item for item in self._items if _chat_key(item.msg) == key), None)
+        if old is not None and old.msg.msg_id not in self._backfilled_ids:
+            return None, False
+        item = self._render(msg)
+        if item is None:
+            return None, False
+        if old is None:
+            return item, self._insert_ordered(item)
+
+        # 同一序号先由历史补回时，用实时版本原地更新，保留它已经完成的淡入。
+        index = self._index_of(old)
+        if index < 0:
+            return None, False
+        self._items[index] = self._keep_born(old, item)
+        self._by_id.pop(old.msg.msg_id, None)
+        self._backfilled_ids.discard(old.msg.msg_id)
+        self._by_id[msg.msg_id] = item
+        return item, False
+
+    def _drain_backfill(self, budget: int) -> bool:
+        if budget <= 0 or not self._pending_backfill:
+            return False
+        if len(self._backfilled_ids) >= self._backfill_limit():
+            oldest = next(item.msg for item in self._items if item.msg.msg_id in self._backfilled_ids)
+            # 已占满的补回区只会留下较新序号；更旧的消息无需离屏渲染。
+            self._pending_backfill = {
+                key: msg for key, msg in self._pending_backfill.items()
+                if key[0] != oldest.instance_id or key[1] > oldest.sequence
+            }
+        known_ids, known_keys = self._known_messages()
+        keys = sorted(self._pending_backfill, key=lambda key: key[1], reverse=True)[:budget]
+        changed = False
+        for key in keys:
+            msg = self._pending_backfill.pop(key)
+            if key in known_keys or msg.msg_id in known_ids:
+                continue
+            item = self._render(msg)
+            if item is None:
+                continue
+            item.born = time.monotonic() - FADE_IN_SECONDS
+            self._insert_ordered(item)
+            self._backfilled_ids.add(msg.msg_id)
+            known_ids.add(msg.msg_id)
+            known_keys.add(key)
+            changed = True
+        return changed
+
+    def _insert_ordered(self, item: VisualItem) -> bool:
+        """按场次内序号插入普通弹幕，互动项保留彼此的到达顺序。"""
+        self._by_id[item.msg.msg_id] = item
+        key = _chat_key(item.msg)
+        if key is not None:
+            scene, sequence = key
+            for index, queued in enumerate(self._items):
+                other = _chat_key(queued.msg)
+                if other is not None and other[0] == scene and other[1] > sequence:
+                    self._items.insert(index, item)
+                    return False
+        self._items.append(item)
+        return True
+
+    def _scroll_anchor(self) -> tuple[str, float] | None:
+        if self._scroll <= 0:
+            return None
+        remaining = self._scroll
+        spacing = float(self._cfg.appearance.item_spacing)
+        for item in reversed(self._items):
+            height = self._main_height(item) + spacing
+            if remaining < height:
+                return item.msg.msg_id, remaining
+            remaining -= height
+        return None
+
+    def _restore_scroll_anchor(self, anchor: tuple[str, float] | None) -> None:
+        if anchor is not None:
+            msg_id, offset = anchor
+            spacing = float(self._cfg.appearance.item_spacing)
+            for item in reversed(self._items):
+                if item.msg.msg_id == msg_id:
+                    self._scroll = offset
+                    break
+                offset += self._main_height(item) + spacing
+        if self._scroll > 0:
+            self._scroll = min(self._scroll, self._max_scroll())
+
+
+    def _find_pending(self, msg_id: str) -> DanmakuMessage | None:
+        for msg in self._pending:
+            if msg.msg_id == msg_id:
+                return msg
+        return None
+
+    def update_translation(
+        self, msg_id: str, text: str, failed: bool = False, lang: str = ""
+    ) -> None:
+        item = self._by_id.get(msg_id)
+        if item is None:
+            # 译文可能比渲染更快回来：直接改队列里的对象，渲染时会带上最新译文
+            pending = self._find_pending(msg_id)
+            if pending is None:
+                return
+            if failed:
+                pending.translate_state = 3
+            else:
+                pending.translated = text
+                pending.translate_state = 2
+                if lang:
+                    pending.trans_lang = lang
+            return
+        msg = item.msg
+        if failed:
+            msg.translate_state = 3
+        else:
+            msg.translated = text
+            msg.translate_state = 2
+            # 译文语言决定它进哪个窗口（中文 → 只进推流窗，日文 → 只进主窗）
+            if lang:
+                msg.trans_lang = lang
+        new_item = self._render(msg)
+        if new_item is None:
+            return
+        index = self._index_of(item)
+        if index >= 0:
+            self._items[index] = self._keep_born(item, new_item)
+        self._by_id[msg_id] = new_item
+        self._request_repaint()
+
+    def mark_translating(self, msg_id: str) -> None:
+        pending = self._find_pending(msg_id)
+        if pending is not None and pending.translate_state == 0:
+            pending.translate_state = 1
+            return
+        item = self._by_id.get(msg_id)
+        if item is None or item.msg.translate_state != 0:
+            return
+        item.msg.translate_state = 1
+        new_item = self._render(item.msg)
+        if new_item is None:
+            return
+        index = self._index_of(item)
+        if index >= 0:
+            self._items[index] = self._keep_born(item, new_item)
+        self._by_id[msg_id] = new_item
+        self._request_repaint()
+
+    def skip_translation(self, msg_id: str) -> None:
+        item = self._by_id.get(msg_id)
+        if item is None or item.msg.translate_state != 1:
+            return
+        item.msg.translate_state = 0
+        new_item = self._render(item.msg)
+        if new_item is None:
+            return
+        index = self._index_of(item)
+        if index >= 0:
+            self._items[index] = self._keep_born(item, new_item)
+        self._by_id[msg_id] = new_item
+        self._request_repaint()
+
+    # ------------------------------------------------------------------
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._resize_timer.start()
+
+    def _request_repaint(self) -> None:
+        self._paint_seq += 1
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        if self._solid_bg is not None:
+            # 没有弹幕时也必须铺满底色，否则 OBS 里会看到上一帧残留
+            painter.fillRect(self.rect(), self._solid_bg)
+        self.paint_content(painter)
+        painter.end()
+
+    def paint_content(self, painter: QPainter, target: str = "main") -> None:
+        """把当前画面（气泡、原文、译文、大航海特效）画到 painter 上。
+
+        target 决定「这批译文该不该出现」：
+          "main"   本地主窗：只画日语译文（中文弹幕的中译日）
+          "stream" 推流窗口：只画中文译文（日语弹幕的日译中）
+        两个窗口按各自的译文版式排版，缺少对应译文时取仅原文版。
+        关掉「译文分窗」时两边使用同一份主译文。
+
+        坐标以本控件为准，所以调用方的画布尺寸必须和控件一致。
+        这里不负责 end()，也不铺底色。
+        """
+        if not self._items:
+            return
+        ap = self._cfg.appearance
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        split = self._split_trans()
+
+        # 缩放后一律用「逻辑坐标」布局：逻辑宽高 = 控件宽高 / zoom
+        zoom = self._zoom
+        if zoom != 1.0:
+            painter.scale(zoom, zoom)
+        view_width = self.width() / zoom
+        view_height = self.height() / zoom
+
+        margin = float(ap.content_margin)
+        inset = float(self._top_inset)
+        # 回翻时整摞内容往下推，最旧的那条就从上方进入视野
+        cursor = view_height - margin + self._scroll
+        # 顶部淡出区略放宽，弹幕是「慢慢化开」而不是走到边上被切掉
+        fade = min(90.0, max(26.0, view_height * 0.16))
+        right_align = ap.align_right
+        fx_on = ap.guard_effect
+        now = time.monotonic()
+        phase = self._fx_phase
+        if inset:
+            painter.setClipRect(
+                0, int(inset), int(view_width), max(0, int(view_height - inset))
+            )
+
+        for item in reversed(self._items):
+            pixmap, item_w, item_h, fx_rect = item.variant(target, split)
+            top = cursor - item_h + self._shift
+            if top < view_height + 40 and top + item_h > inset - 40:
+                alpha = 1.0
+                if ap.fade_top and top < inset:
+                    ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
+                    alpha = ratio * ratio * (3.0 - 2.0 * ratio)  # smoothstep：两端都平缓
+                age = now - item.born
+                if age < FADE_IN_SECONDS:
+                    ratio = max(0.0, age / FADE_IN_SECONDS)
+                    ease = ratio * ratio * (3.0 - 2.0 * ratio)
+                    alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
+                if alpha > 0.01:
+                    painter.setOpacity(alpha)
+                    x = view_width - margin - item_w if right_align else margin
+                    painter.drawPixmap(QPointF(x, top), pixmap)
+                    if fx_on and fx_rect is not None:
+                        draw_guard_fx(
+                            painter,
+                            fx_rect.translated(x, top),
+                            item.msg.guard_level,
+                            phase,
+                            now - item.born,
+                        )
+            cursor -= item_h + ap.item_spacing
+            if cursor < -200:
+                break
+
+    @property
+    def paint_seq(self) -> int:
+        """画面变更序号，供推流窗口判断是否需要重绘。"""
+        return self._paint_seq
+
+    def _split_trans(self) -> bool:
+        """是否分别在主播窗显示日文、在推流窗显示中文。"""
+        return bool(getattr(self._cfg.translation, "split_windows", True))
+
+    def _main_height(self, item: VisualItem) -> float:
+        """这条弹幕在本地主窗里占的高度（可能是「不含译文」的紧凑版）。"""
+        return item.variant("main", self._split_trans())[2]
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._main_visible = True
+        self._sync_window_visibility()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._main_visible = False
+        self._sync_window_visibility()
+
+    def set_stream_visible(self, visible: bool) -> None:
+        self._stream_visible = visible
+        self._sync_window_visibility()
+
+    def _is_displayed(self) -> bool:
+        return self._main_visible or self._stream_visible
+
+    def _sync_window_visibility(self) -> None:
+        self._sync_fade()
+        self._sync_fx()
+        if self._is_displayed():
+            has_work = self._pending or self._pending_backfill or self._emote_refresh_ids
+            if has_work and not self._drain_timer.isActive():
+                self._drain_timer.start()
+        else:
+            self._drain_timer.stop()
+            self._anim.stop()
+            self._shift = 0.0
+            self._pending = [msg for msg in self._pending if msg.is_special()]
+            # 回补队列有独立上限，隐藏时留到窗口恢复后再绘制。
+
+
+    # ------------------------------------------------------------------
+    # 内部
+    def _render(self, msg: DanmakuMessage) -> VisualItem | None:
+        margin = self._cfg.appearance.content_margin
+        # 逻辑宽度（缩放后控件更宽，但排版宽度不变），保证放大不改变换行
+        width = max(120, self.width() / self._zoom - margin * 2)
+        avatar = self._loader.get(msg.face) if msg.face else None
+        # 缩放时把 dpr 一起乘上去：放大后的位图仍是 1:1 物理像素，不会糊
+        # （上限 5，免得 3 倍缩放 + 高分屏时离屏位图吃到几十 MB）
+        dpr = min(5.0, (self.devicePixelRatioF() or 1.0) * self._zoom)
+        try:
+            return render_item(
+                msg,
+                self._cfg,
+                width,
+                avatar,
+                dpr,
+                self._emote_pixmaps(msg),
+            )
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _emote_pixmaps(self, msg: DanmakuMessage) -> dict[str, QPixmap]:
+        """取出已下载的表情图；没下完的会在这里触发下载，本次先按文字渲染。"""
+        if self._emotes is None or not self._cfg.appearance.show_emotes:
+            return {}
+        pixmaps: dict[str, QPixmap] = {}
+        for key, emote in msg.emotes.items():
+            pixmap = self._emotes.get(emote.url)
+            if pixmap is not None and not pixmap.isNull():
+                pixmaps[key] = pixmap
+        if msg.emoji_img_url:
+            pixmap = self._emotes.get(msg.emoji_img_url)
+            if pixmap is not None and not pixmap.isNull():
+                pixmaps[NATIVE_EMOTE_KEY] = pixmap
+        return pixmaps
+
+    def _duration(self, distance: float) -> int:
+        speed = max(40, int(self._cfg.appearance.scroll_speed))
+        # 比理论时长略长一点，给缓出留出收尾时间；上限也放宽，
+        # 避免长距离时被截断成硬邦邦的急停
+        return int(max(180, min(1800, distance / speed * 1150)))
+
+    def _on_anim(self, value) -> None:
+        self._shift = float(value)
+        self._request_repaint()
+
+    def _on_anim_finished(self) -> None:
+        self._shift = 0.0
+        self._request_repaint()
+
+    def _index_of(self, item: VisualItem) -> int:
+        for index, existing in enumerate(self._items):
+            if existing is item:
+                return index
+        return -1
+
+    @staticmethod
+    def _keep_born(old: VisualItem, new: VisualItem) -> VisualItem:
+        """重新渲染的条目沿用原来的出生时间，避免特效重复播放。"""
+        new.born = old.born
+        return new
+
+    # ------------------------------------------------------------------
+    # 新弹幕淡入
+    def _sync_fade(self) -> None:
+        """有条目还在淡入期且窗口可见时启动时钟，驱动 alpha 逐帧爬满。"""
+        want = self._is_displayed() and any(
+            time.monotonic() - item.born < FADE_IN_SECONDS for item in self._items
+        )
+        if want and not self._fade_timer.isActive():
+            self._fade_timer.start()
+        elif not want and self._fade_timer.isActive():
+            self._fade_timer.stop()
+
+    def _tick_fade(self) -> None:
+        now = time.monotonic()
+        if not any(now - item.born < FADE_IN_SECONDS for item in self._items):
+            # 淡入刚走完，补一帧让最后一条以满 alpha(1.0) 定格，再停表
+            self._request_repaint()
+            self._fade_timer.stop()
+            return
+        # 滚动动画自己每帧重绘，不重复触发；动画结束 / 未开启时靠这里把
+        # 最后一段 alpha 推到 1.0——这正是「最新一条偏暗」的根因所在
+        if self._anim.state() == QVariantAnimation.Running:
+            return
+        self._request_repaint()
+
+    # ------------------------------------------------------------------
+    # 大航海牌特效
+    def _has_fx(self) -> bool:
+        return any(item.fx_rect is not None for item in self._items)
+
+    def _sync_fx(self) -> None:
+        """只在需要时跑动画定时器：没有舰长牌 / 窗口隐藏 / 用户关闭特效就停。"""
+        want = (
+            self._has_fx()
+            and self._cfg.appearance.guard_effect
+            and self._is_displayed()
+        )
+        if want and not self._fx_timer.isActive():
+            self._fx_timer.start()
+        elif not want and self._fx_timer.isActive():
+            self._fx_timer.stop()
+
+    def _tick_fx(self) -> None:
+        self._fx_phase += FX_FRAME_MS / 1000.0
+        if self._fx_phase > 3600.0:  # 防止长时间运行后精度变差
+            self._fx_phase -= 3600.0
+        # 滚动动画本身每帧都会重绘，这里不再重复触发
+        if self._anim.state() == QVariantAnimation.Running:
+            return
+        self._request_repaint()
+
+    def _backfill_limit(self) -> int:
+        return max(1, min(MAX_RETAINED_BACKFILL, int(self._cfg.appearance.max_items)))
+
+    def _trim(self) -> None:
+        ap = self._cfg.appearance
+        live_limit = max(1, min(MAX_RETAINED_LIVE, int(ap.max_items)))
+        interaction_limit = min(live_limit, MAX_RETAINED_INTERACTIONS)
+        backfill_limit = self._backfill_limit()
+        live_count = interaction_count = backfill_count = 0
+        live_height = 0.0
+        viewport_limit = max(0.0, self.height() / self._zoom - self._top_inset) + 400.0
+        split = self._split_trans()
+        kept: list[VisualItem] = []
+        for item in reversed(self._items):
+            if item.msg.is_special():
+                if interaction_count >= interaction_limit:
+                    continue
+                interaction_count += 1
+            elif item.msg.msg_id in self._backfilled_ids:
+                if backfill_count < backfill_limit:
+                    kept.append(item)
+                    backfill_count += 1
+                continue
+            else:
+                if live_count >= live_limit or (not ap.wheel_history and live_height >= viewport_limit):
+                    continue
+                live_count += 1
+
+            kept.append(item)
+            if not ap.wheel_history:
+                height = item.variant("main", split)[2]
+                if ap.stream_window:
+                    height = min(height, item.variant("stream", split)[2])
+                live_height += height + ap.item_spacing
+
+        self._items = list(reversed(kept))
+        self._by_id = {item.msg.msg_id: item for item in kept}
+        self._backfilled_ids.intersection_update(self._by_id)
+        self._emote_refresh_ids.intersection_update(self._by_id)
+
+
+    def retranslate(self) -> None:
+        """界面语言切换后重渲染在屏条目（「正在翻译…」这类占位文案要跟着变）。"""
+        self._rerender_all()
+
+    def _rerender_all(self) -> None:
+        if not self._items:
+            return
+        rebuilt: list[VisualItem] = []
+        for item in self._items:
+            new_item = self._render(item.msg)
+            if new_item is not None:
+                rebuilt.append(self._keep_born(item, new_item))
+        self._items = rebuilt
+        self._trim()
+        self._scroll = min(self._scroll, self._max_scroll())
+        self._sync_fade()
+        self._sync_fx()
+        self._request_repaint()
+
+    def _on_avatar_loaded(self, url: str, pixmap: QPixmap) -> None:
+        if pixmap.isNull():
+            return
+        # 同一用户刷屏时可能有一堆条目共用这个头像；只重渲染最近几条，
+        # 老条目很快会被挤出屏幕，没必要为它们重复付离屏渲染的成本。
+        hits = [i for i, item in enumerate(self._items) if item.msg.face == url]
+        touched = False
+        for index in hits[-MAX_REPAINT_ON_ASSET:]:
+            item = self._items[index]
+            new_item = self._render(item.msg)
+            if new_item is not None:
+                self._items[index] = self._keep_born(item, new_item)
+                self._by_id[item.msg.msg_id] = new_item
+                touched = True
+        if touched:
+            self._request_repaint()
+
+    def _on_emote_loaded(self, url: str, pixmap: QPixmap) -> None:
+        """表情图到位后，让两窗刷新使用该图片的条目。"""
+        if pixmap.isNull() or not self._cfg.appearance.show_emotes:
+            return
+        native_hits: list[int] = []
+        inline_hits: list[int] = []
+        for index, item in enumerate(self._items):
+            if item.msg.emoji_img_url == url:
+                native_hits.append(index)
+            elif any(emote.url == url for emote in item.msg.emotes.values()):
+                inline_hits.append(index)
+        for index in native_hits + inline_hits[-MAX_REPAINT_ON_ASSET:]:
+            self._emote_refresh_ids.add(self._items[index].msg.msg_id)
+        if self._emote_refresh_ids and self._is_displayed() and not self._drain_timer.isActive():
+            self._drain_timer.start()
+
+    def _refresh_emotes(self, budget: int) -> tuple[int, bool]:
+        """按实时队列同一预算刷表情图，避免热门表情到位时一次重画整个列表。"""
+        attempts = 0
+        changed = False
+        for index in range(len(self._items) - 1, -1, -1):
+            item = self._items[index]
+            msg_id = item.msg.msg_id
+            if msg_id not in self._emote_refresh_ids:
+                continue
+            self._emote_refresh_ids.discard(msg_id)
+            attempts += 1
+            new_item = self._render(item.msg)
+            if new_item is not None:
+                self._items[index] = self._keep_born(item, new_item)
+                self._by_id[msg_id] = new_item
+                changed = True
+            if attempts >= budget:
+                break
+        return attempts, changed
