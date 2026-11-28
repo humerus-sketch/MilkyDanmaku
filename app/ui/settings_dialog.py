@@ -46,6 +46,7 @@ from ..config import (
     apply_preset,
     preset_payload,
 )
+from ..feeds.dmj_feed import DmjFeedError, dmj_endpoint, probe_dmj
 from ..i18n import LANG_JA, LANG_ZH, get_language, set_language, tr
 from .avatar import AvatarLoader
 from .icon import logo_pixmap
@@ -138,6 +139,7 @@ class _NavAdapter:
 
 class SettingsDialog(QDialog):
     applied = Signal(object)  # AppConfig
+    feed_applied = Signal(str, str)
     feed_test_finished = Signal(int, bool, str, object)
     language_changed = Signal(str)
 
@@ -155,6 +157,7 @@ class SettingsDialog(QDialog):
         self._current_tab = 0
         self._profile_dirty = False
         self._dmj_status_text = ""
+        self._active_feed = self._feed_draft()
         self._feed_probe_generation = 0
         self._feed_probe_pending = False
 
@@ -352,6 +355,8 @@ class SettingsDialog(QDialog):
     def _set(self, section_name: str, attr: str, value: Any) -> None:
         section = getattr(self.cfg, section_name)
         setattr(section, attr, value)
+        if section_name == "feed" and attr == "token":
+            self.cfg.feed.token_user_supplied = bool(value.strip())
         self._on_changed()
 
     def _on_changed(self) -> None:
@@ -481,11 +486,16 @@ class SettingsDialog(QDialog):
 
         feed_row = QHBoxLayout()
         self.feed_test_btn = QPushButton(tr("conn.feed_test"))
+        self.feed_test_btn.setAutoDefault(False)
         self.feed_test_btn.clicked.connect(self._test_feed)
+        self.feed_connect_btn = QPushButton(tr("conn.dmj_save_connect"))
+        self.feed_connect_btn.setAutoDefault(False)
+        self.feed_connect_btn.clicked.connect(self._save_and_connect_feed)
         self.feed_test_label = QLabel("")
         self.feed_test_label.setTextFormat(Qt.PlainText)
         self.feed_test_label.setWordWrap(True)
         feed_row.addWidget(self.feed_test_btn)
+        feed_row.addWidget(self.feed_connect_btn)
         feed_row.addWidget(self.feed_test_label, 1)
         holder = QWidget()
         holder.setLayout(feed_row)
@@ -820,13 +830,25 @@ class SettingsDialog(QDialog):
         except RuntimeError:
             return get_language()
 
-    def set_dmj_status(self, text: str) -> None:
+    def _feed_draft(self) -> tuple[str, str]:
+        return self.cfg.feed.url.strip(), self.cfg.feed.token.strip()
+
+    def set_dmj_status(self, text: str, active_feed: tuple[str, str]) -> None:
         self._dmj_status_text = text
+        self._active_feed = active_feed
+        self._render_dmj_status()
+
+    def _render_dmj_status(self) -> None:
+        text = self._dmj_status_text
+        if self._feed_draft() != self._active_feed:
+            text = f"{text}\n{tr('conn.dmj_unsaved')}"
         self.dmj_status_label.setText(text)
 
     def _reset_feed_test(self) -> None:
         self._feed_probe_generation += 1
+        self._render_dmj_status()
         self.feed_test_btn.setEnabled(not self._feed_probe_pending)
+        self.feed_connect_btn.setEnabled(not self._feed_probe_pending)
         if self._feed_probe_pending:
             self.feed_test_label.setText(tr("conn.feed_testing"))
         else:
@@ -835,8 +857,7 @@ class SettingsDialog(QDialog):
     def _test_feed(self) -> None:
         if self._feed_probe_pending:
             return
-        url = self.cfg.feed.url.strip()
-        token = self.cfg.feed.token.strip()
+        url, token = self._feed_draft()
         generation = self._feed_probe_generation
         if not url or not token:
             detail = "invalid_config" if not url else "missing_token"
@@ -844,6 +865,7 @@ class SettingsDialog(QDialog):
             return
         self._feed_probe_pending = True
         self.feed_test_btn.setEnabled(False)
+        self.feed_connect_btn.setEnabled(False)
         self.feed_test_label.setText(tr("conn.feed_testing"))
         self.feed_test_label.setStyleSheet("color: #4A5568;")
         worker = threading.Thread(
@@ -857,10 +879,24 @@ class SettingsDialog(QDialog):
         except RuntimeError:
             self._on_feed_test(generation, False, "connection_failed", None)
 
+    def _save_and_connect_feed(self) -> None:
+        url, token = self._feed_draft()
+        try:
+            dmj_endpoint(url, token)
+        except DmjFeedError as exc:
+            self._on_feed_test(
+                self._feed_probe_generation, False, exc.probe_code or "invalid_config", None
+            )
+            return
+        self.feed_test_label.clear()
+        self.feed_applied.emit(url, token)
+
+    def show_feed_save_error(self) -> None:
+        self.feed_test_label.setText(tr("conn.dmj_save_failed"))
+        self.feed_test_label.setStyleSheet("color: #B23A3A;")
+
     def _run_feed_test(self, generation: int, url: str, token: str) -> None:
         try:
-            from ..feeds.dmj_feed import probe_dmj
-
             ok, detail, online = asyncio.run(probe_dmj(url, token))
         except Exception:  # noqa: BLE001
             ok, detail, online = False, "connection_failed", None
@@ -874,6 +910,7 @@ class SettingsDialog(QDialog):
     ) -> None:
         self._feed_probe_pending = False
         self.feed_test_btn.setEnabled(True)
+        self.feed_connect_btn.setEnabled(True)
         if generation != self._feed_probe_generation:
             self.feed_test_label.clear()
             return

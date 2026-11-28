@@ -120,6 +120,7 @@ class ExternalFeedConfig:
     url: str = DEFAULT_FEED_URL
     token: str = field(default=DEFAULT_FEED_TOKEN, repr=False)
     max_delay: int = 30
+    token_user_supplied: bool = False
 
 @dataclass
 class WindowConfig:
@@ -342,8 +343,6 @@ class AppConfig:
         cfg.appearance.stream_hide_mode = normalize_stream_hide_mode(
             cfg.appearance.stream_hide_mode
         )
-        if _is_legacy_feed_token(cfg.feed.token):
-            cfg.feed.token = ""
         return cfg
 
     def clone(self) -> "AppConfig":
@@ -537,7 +536,13 @@ class ConfigStore:
                 raw = {}
         cfg = AppConfig.from_dict(raw)
         feed = raw.get("feed") if isinstance(raw, dict) else None
-        if isinstance(feed, dict) and _is_legacy_feed_token(feed.get("token")):
+        if (
+            isinstance(feed, dict)
+            and feed.get("token_user_supplied") is not True
+            and _is_legacy_feed_token(feed.get("token"))
+        ):
+            cfg.feed.token = ""
+            cfg.feed.token_user_supplied = False
             feed["token"] = ""
             try:
                 _atomic_write(self.config_path, json.dumps(raw, ensure_ascii=False, indent=2))
@@ -545,11 +550,12 @@ class ConfigStore:
                 pass
         return cfg
 
-    def save(self, cfg: AppConfig) -> None:
+    def save(self, cfg: AppConfig) -> bool:
         try:
             _atomic_write(self.config_path, json.dumps(cfg.to_dict(), ensure_ascii=False, indent=2))
         except Exception:
-            pass
+            return False
+        return True
 
     # ---------------- 方案 ----------------
     def load_profiles(self) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import replace
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QAction
@@ -221,7 +222,7 @@ class MilkyApplication(QObject):
         text = tr(self._status_key, **self._status_params)
         self.overlay.set_status(text)
         if self._settings is not None:
-            self._settings.set_dmj_status(text)
+            self._settings.set_dmj_status(text, self._feed_signature())
         if self.tray is not None:
             self.tray.setToolTip(f"{tr('app.name')}\n{text}\n{tr('app.author')}: {APP_AUTHOR}")
 
@@ -240,6 +241,7 @@ class MilkyApplication(QObject):
 
         dialog = SettingsDialog(cfg, self.store, self.avatar_loader, None)
         dialog.applied.connect(self.apply_config)
+        dialog.feed_applied.connect(self.apply_feed_config)
         dialog.language_changed.connect(self._on_language_changed)
         dialog.finished.connect(self._on_settings_closed)
         self._settings = dialog
@@ -254,6 +256,18 @@ class MilkyApplication(QObject):
     def apply_config(self, cfg: AppConfig) -> None:
         self._apply_config(cfg)
         self._persist()
+
+    def apply_feed_config(self, url: str, token: str) -> None:
+        previous = self._feed_signature()
+        feed = replace(self.cfg.feed, url=url, token=token, token_user_supplied=True)
+        if not self.store.save(replace(self.cfg, feed=feed)):
+            if self._settings is not None:
+                self._settings.show_feed_save_error()
+            return
+        self.cfg.feed = feed
+        if self._feed_signature() != previous:
+            self._reset_feed_scene()
+        self.start_feed()
 
     def reload_config(self) -> None:
         self._apply_config(self.store.load())
