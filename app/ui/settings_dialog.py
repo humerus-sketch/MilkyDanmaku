@@ -578,10 +578,12 @@ class SettingsDialog(QDialog):
                 (PAID_STYLE_CLASSIC, tr("paid_style.classic")),
             ],
         )
+        self._add_bool(form, "appearance", "paid_entry_effect", "appr.paid_entry_effect")
         self._add_int(
             form, "appearance", "paid_bg_opacity", "appr.paid_bg_opacity", 0, 100, 1, True, " %"
         )
         self._add_int(form, "appearance", "item_radius", "appr.radius", 0, 40, 1, True, " px")
+        form.addRow(section_title(tr("appr.bubble_section")))
         self._add_bool(form, "appearance", "bubble_enabled", "appr.bubble")
         self._add_combo(
             form,
@@ -589,7 +591,10 @@ class SettingsDialog(QDialog):
             "bubble_style",
             "appr.bubble_style",
             [
-                # 游戏风格
+                (BUBBLE_STYLE_SWOOSH, tr("bubble_style.swoosh")),
+                (BUBBLE_STYLE_TUCK, tr("bubble_style.tuck")),
+                (BUBBLE_STYLE_NEKO, tr("bubble_style.neko")),
+                (BUBBLE_STYLE_STICKER, tr("bubble_style.sticker")),
                 (BUBBLE_STYLE_PX_FRAME, tr("bubble_style.px_frame")),
                 (BUBBLE_STYLE_PX_DOTTED, tr("bubble_style.px_dotted")),
                 (BUBBLE_STYLE_PX_CAPSULE, tr("bubble_style.px_capsule")),
@@ -598,11 +603,6 @@ class SettingsDialog(QDialog):
                 (BUBBLE_STYLE_PX_TAG, tr("bubble_style.px_tag")),
                 (BUBBLE_STYLE_PX_BLUE, tr("bubble_style.px_blue")),
                 (BUBBLE_STYLE_PX_BLUE_TAG, tr("bubble_style.px_blue_tag")),
-                # 软体只留这四款
-                (BUBBLE_STYLE_SWOOSH, tr("bubble_style.swoosh")),
-                (BUBBLE_STYLE_TUCK, tr("bubble_style.tuck")),
-                (BUBBLE_STYLE_NEKO, tr("bubble_style.neko")),
-                (BUBBLE_STYLE_STICKER, tr("bubble_style.sticker")),
             ],
         )
         self._add_color(form, "appearance", "bubble_color", "appr.bubble_color")
@@ -612,9 +612,9 @@ class SettingsDialog(QDialog):
         self._add_int(form, "appearance", "bubble_opacity", "appr.bubble_opacity", 0, 100, 1, True, " %")
         self._add_int(form, "appearance", "bubble_radius", "appr.bubble_radius", 0, 30, 1, True, " px")
         self._add_bool(form, "appearance", "bubble_tail", "appr.bubble_tail")
-        self._add_int(form, "appearance", "item_padding", "appr.padding", 0, 40, 1, True, " px")
 
         form.addRow(section_title(tr("appr.spacing")))
+        self._add_int(form, "appearance", "item_padding", "appr.padding", 0, 40, 1, True, " px")
         self._add_int(form, "appearance", "item_spacing", "appr.spacing", 0, 40, 1, True, " px")
         self._add_int(form, "appearance", "line_spacing", "appr.line_spacing", 0, 30, 1, True, " px")
         self._add_int(form, "appearance", "content_margin", "appr.margin", 0, 80, 1, True, " px")

@@ -318,10 +318,12 @@ def render_item(
         else ()
     )
 
-    padding = float(ap.item_padding)
-    show_avatar = ap.show_avatar and ap.avatar_size > 0
-    avatar_size = float(ap.avatar_size) if show_avatar else 0.0
-    avatar_gap = 12.0 if show_avatar else 0.0
+    padding = max(0.0, min(float(ap.item_padding), (max_width - 40.0) / 2.0))
+    inner_width = max_width - padding * 2.0
+    avatar_gap = 12.0
+    requested_avatar = max(0.0, float(ap.avatar_size)) if ap.show_avatar else 0.0
+    avatar_size = min(requested_avatar, max(0.0, inner_width - avatar_gap - 60.0))
+    show_avatar = avatar_size > 0.0 and avatar_size >= min(12.0, requested_avatar)
 
     # 像素字体模式下：换成内置点阵字、字号吸附到 12 的倍数、禁合成粗体
     pixel_text = bool(getattr(ap, "pixel_font", False))
@@ -349,29 +351,29 @@ def render_item(
 
     text_x = padding + (avatar_size + avatar_gap if show_avatar else 0.0)
     text_width = max_width - text_x - padding
-    if text_width < 60:
-        text_width = max(40.0, max_width - padding * 2)
-        text_x = padding
 
     # 点阵字的行高比平滑字体更"实"，名字行和气泡之间要给宽一点，否则会顶上
     inner_gap = 6.0 if pixel_text else 3.0
     height = padding * 2.0
     used_width = 0.0
 
-    # QQ 风格气泡：只有普通弹幕的正文进气泡，礼物 / SC / 进场 / 系统消息保持原样
+    # 气泡只包住普通弹幕的原文和译文。
     bubble = bool(ap.bubble_enabled) and msg.kind == KIND_DANMAKU
     bubble_style = bubble_style_of(ap) if bubble else ""
+    soft_bubble = bubble_style == BUBBLE_STYLE_SWOOSH
     bubble_lift_px = bubble_lift(bubble_style) if bubble else 0.0
     bubble_drop_px = bubble_drop(bubble_style) if bubble else 0.0
-    box_pad_x = 10.0 if bubble else 0.0
-    box_pad_y = 8.0 if bubble else 0.0
+    box_pad_x = 12.0 if soft_bubble else 10.0 if bubble else 0.0
+    box_pad_y = 7.0 if soft_bubble else 8.0 if bubble else 0.0
+    translation_gap = inner_gap + (5.0 if soft_bubble else 0.0)
     if bubble and bubble_style in PIXEL_BUBBLE_STYLES:
         # 像素框自带 3~5px 的边线，正文再让开一点才不会贴线
         box_pad_x = 15.0
         box_pad_y = 11.0
         if bubble_style == BUBBLE_STYLE_PX_TITLE:
             box_pad_y = 19.0   # 顶部那条灰标题带要被让过去
-    body_width = max(40.0, text_width - box_pad_x * 2.0)
+    box_pad_x = min(box_pad_x, max(0.0, (text_width - 40.0) / 2.0))
+    body_width = max(1.0, text_width - box_pad_x * 2.0)
 
     badge = badge_text(msg)
     pill_w = 0.0
@@ -386,10 +388,9 @@ def render_item(
     badge_h = max(13.0, float(ap.font_size) * 0.90 * max(50, ap.medal_scale) / 100.0)
     level_w = 0.0
     medal_w = 0.0
-    time_w = 0.0
-    if time_text:
-        time_font = pick_font(max(8, ap.font_size * 0.6), cap=content_size)
-        time_w = QFontMetricsF(time_font).horizontalAdvance(time_text) + 12.0
+    badge_gap = max(4.0, ap.font_size * 0.18)
+    time_font = pick_font(max(8, ap.font_size * 0.6), cap=content_size) if time_text else None
+    time_w = QFontMetricsF(time_font).horizontalAdvance(time_text) + 12.0 if time_font else 0.0
 
     show_head = bool(
         ap.show_username and msg.username and msg.kind not in (KIND_ENTER, KIND_SYSTEM)
@@ -399,8 +400,18 @@ def render_item(
             level_w = measure_level(msg.user_level, ap.font_family, badge_h)
         if ap.show_medal and msg.has_medal():
             medal_w = measure_medal(msg, ap.font_family, badge_h)
-        badges_w = (level_w + 6.0 if level_w else 0.0) + (medal_w + 6.0 if medal_w else 0.0)
-        name_avail = max(40.0, text_width - pill_w - badges_w - time_w)
+        badge_room = max(0.0, text_width - pill_w - 40.0)
+        if medal_w and medal_w + badge_gap > badge_room:
+            medal_w = 0.0
+        badges_w = medal_w + badge_gap if medal_w else 0.0
+        if level_w and badges_w + level_w + badge_gap > badge_room:
+            level_w = 0.0
+        if level_w:
+            badges_w += level_w + badge_gap
+        name_room = max(1.0, text_width - pill_w - badges_w)
+        if time_w + 40.0 > name_room:
+            time_w = 0.0
+        name_avail = name_room - time_w
         name_block = TextBlock(msg.display_name(), name_font, name_avail, 0)
         header_height = max(
             name_block.height,
@@ -409,11 +420,11 @@ def render_item(
         )
         used_width = max(
             used_width,
-            pill_w + badges_w + time_w + _natural_width(msg.display_name(), name_font, name_avail),
+            pill_w + badges_w + time_w + name_block.natural_width(name_avail),
         )
     elif badge:
         header_height = float(badge_font.pixelSize()) + 8.0
-        used_width = max(used_width, pill_w)
+        used_width = max(used_width, pill_w + time_w)
 
     if header_height:
         height += header_height
@@ -477,7 +488,7 @@ def render_item(
         w = min(float(max_width), max(60.0, text_x + used + padding))
         if px_min_bubble:
             w = min(float(max_width), max(w, text_x + px_min_bubble + padding))
-        return float(max(24, int(round(w))))
+        return float(max(24, math.ceil(w)))
 
     outline = qcolor(ap.outline_color) if ap.outline_enabled and ap.outline_width > 0 else None
     outline_width = float(ap.outline_width) if outline is not None else 0.0
@@ -490,6 +501,11 @@ def render_item(
         shadow = None
         shadow_offset = 0.0
 
+    solid_soft_bubble = soft_bubble and ap.bubble_opacity >= 70
+    body_outline_width = min(outline_width, 1.0) if solid_soft_bubble else outline_width
+    body_shadow = None if solid_soft_bubble else shadow
+    body_shadow_offset = 0.0 if solid_soft_bubble else shadow_offset
+
     hints = QPainter.Antialiasing | QPainter.SmoothPixmapTransform
     if not pixel_text:
         # 点阵字一旦被平滑就糊成灰边，像素感全无
@@ -500,12 +516,13 @@ def render_item(
         ink_shift = 0.0
         if trans_block is not None and not body_block.is_rich and not trans_block.is_rich:
             # 用首字墨迹对齐原文和译文，补偿汉字、假名等字形不同的左侧留白。
-            ink_shift = max(-6.0, min(6.0, body_block.first_ink() - trans_block.first_ink()))
+            ink_delta = body_block.first_ink() - trans_block.first_ink()
+            ink_shift = max(-min(6.0, box_pad_x / 2.0), min(6.0, body_width - trans_w, ink_delta))
         trans_x = text_x + box_pad_x + ink_shift
-        content_w = max(content_width_body_only, trans_w)
-        trans_height = inner_gap + trans_block.height if trans_block is not None else 0.0
-        w = _fit_width(max(used_width, content_w + box_pad_x * 2.0 + max(0.0, ink_shift)))
-        h = float(max(24, int(round(max(height_body_only + trans_height, height_floor)))))
+        content_w = max(content_width_body_only, trans_w + ink_shift)
+        trans_height = translation_gap + trans_block.height if trans_block is not None else 0.0
+        w = _fit_width(max(used_width, content_w + box_pad_x * 2.0))
+        h = float(max(24, math.ceil(max(height_body_only + trans_height, height_floor))))
 
         pm = QPixmap(max(1, int(w * dpr)), max(1, int(h * dpr)))
         pm.setDevicePixelRatio(dpr)
@@ -523,8 +540,8 @@ def render_item(
                     painter, msg, cfg, x=text_x, y=cy,
                     right_edge=w - padding, height=header_height,
                     name_block=name_block, badge=badge, badge_font=badge_font,
-                    time_text=time_text, time_w=time_w,
-                    level_w=level_w, medal_w=medal_w, badge_h=badge_h,
+                    time_text=time_text, time_font=time_font, time_w=time_w,
+                    level_w=level_w, medal_w=medal_w, badge_h=badge_h, badge_gap=badge_gap,
                     outline=outline, outline_width=outline_width,
                     shadow=shadow, shadow_offset=shadow_offset,
                 )
@@ -571,14 +588,20 @@ def render_item(
                 cy,
                 body_color,
                 outline,
-                outline_width,
-                shadow,
-                shadow_offset,
+                body_outline_width,
+                body_shadow,
+                body_shadow_offset,
             )
             cy += body_block.height
 
             if trans_block is not None:
-                cy += inner_gap
+                if soft_bubble and content_w >= 12.0:
+                    line_x = text_x + box_pad_x
+                    line_y = cy + translation_gap / 2.0
+                    line_color = with_alpha(QColor("#C5D4E7"), round(ap.bubble_opacity * 0.48))
+                    painter.setPen(QPen(line_color, 1.0))
+                    painter.drawLine(QPointF(line_x, line_y), QPointF(line_x + content_w, line_y))
+                cy += translation_gap
                 trans_color = qcolor(px_colors[1] if px_colors is not None else ap.trans_color)
                 if placeholder:
                     trans_color = with_alpha(trans_color, 170 if px_colors is not None else 150)
@@ -589,9 +612,9 @@ def render_item(
                     trans_w,
                     trans_color,
                     outline,
-                    outline_width,
-                    shadow,
-                    shadow_offset,
+                    body_outline_width,
+                    body_shadow,
+                    body_shadow_offset,
                 )
                 trans.draw(painter)
 
@@ -648,15 +671,6 @@ def render_item(
     )
 
 
-def _natural_width(text: str, font: QFont, limit: float) -> float:
-    """文本不换行时的自然宽度（用于让短弹幕自动收窄背景）。"""
-    metrics = QFontMetricsF(font)
-    longest = 0.0
-    for line in (text or "").split("\n"):
-        longest = max(longest, metrics.horizontalAdvance(line))
-    return min(float(limit), longest)
-
-
 def _guard_bubble_color(ap, msg: DanmakuMessage) -> str:
     """大航海专属气泡色：按 guard_level 取对应色，普通弹幕回退到全局气泡色。
 
@@ -682,7 +696,7 @@ def _bubble_gradient(color_hex: str, rect: QRectF, alpha: int) -> QLinearGradien
     return grad
 
 
-BUBBLE_STYLE_SWOOSH = "swoosh"    # 弧形尾巴：顶边斜切到尖角，尖角贴头像右下角
+BUBBLE_STYLE_SWOOSH = "swoosh"    # 柔和圆角：微渐变、细边与可选弧尾
 BUBBLE_STYLE_NEKO = "neko"        # 猫耳：弧形尾巴 + 顶部两只耳朵
 BUBBLE_STYLE_STICKER = "sticker"  # 贴纸：白描边 + 顶部柔光
 BUBBLE_STYLE_TUCK = "tuck"        # 贴肩：四角统一小圆角，角被头像挡住
@@ -726,8 +740,7 @@ BUBBLE_STYLES = (
     BUBBLE_STYLE_STICKER,   # 贴纸
 )
 
-# 默认款：游戏风格的双框，白底黑字四角小方块，最像对话框
-DEFAULT_BUBBLE_STYLE = BUBBLE_STYLE_PX_FRAME
+DEFAULT_BUBBLE_STYLE = BUBBLE_STYLE_SWOOSH
 
 # 描边用更亮的白色（其余款式用一层很淡的白边）
 SOFT_BUBBLE_STYLES = (BUBBLE_STYLE_TUCK,)
@@ -789,7 +802,7 @@ def _draw_bubble(
     款式由 appearance.bubble_style 决定，大航海三档仍用同色系垂直渐变。
     """
     style = bubble_style_of(ap)
-    radius = max(2.0, min(float(ap.bubble_radius), rect.height() / 2.0))
+    radius = max(0.0, min(float(ap.bubble_radius), rect.width() / 2.0, rect.height() / 2.0))
     alpha = int(255 * max(0, min(100, ap.bubble_opacity)) / 100)
     if style in PIXEL_BUBBLE_STYLES:
         # 像素风不走渐变 / 圆角路径，单独用整数像素逐层叠色
@@ -797,22 +810,32 @@ def _draw_bubble(
         return
     bubble_color = _guard_bubble_color(ap, msg)
     is_guard = msg.guard_level in (3, 2, 1)
-    fill = (
-        _bubble_gradient(bubble_color, rect, alpha)
-        if is_guard
-        else qcolor(bubble_color, alpha)
-    )
+    if style == BUBBLE_STYLE_SWOOSH:
+        base = qcolor(bubble_color, alpha)
+        if is_guard:
+            base = base.darker(175)
+        fill = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        fill.setColorAt(0.0, base.lighter(130))
+        fill.setColorAt(0.48, base)
+        fill.setColorAt(1.0, base.darker(116))
+    else:
+        fill = _bubble_gradient(bubble_color, rect, alpha) if is_guard else qcolor(bubble_color, alpha)
 
-    tip = _tail_tip(rect, avatar_rect)
-    has_tail = bool(ap.bubble_tail) and style in (BUBBLE_STYLE_SWOOSH, BUBBLE_STYLE_NEKO)
+    tip = None
+    if (
+        ap.bubble_tail
+        and style in (BUBBLE_STYLE_SWOOSH, BUBBLE_STYLE_NEKO)
+        and (avatar_rect is not None or rect.left() >= 8.0)
+    ):
+        tip = _tail_tip(rect, avatar_rect)
 
     if style == BUBBLE_STYLE_TUCK:
         path = _round_rect_path(rect, max(3.0, min(radius, rect.height() / 2.0)))
     elif style == BUBBLE_STYLE_NEKO:
-        path = _bubble_neko_path(rect, radius, tip if has_tail else None)
+        path = _bubble_neko_path(rect, radius, tip)
     elif style == BUBBLE_STYLE_STICKER:
         path = _round_rect_path(rect, radius)
-    elif has_tail:
+    elif tip is not None:
         path = _bubble_swoosh_path(rect, radius, tip)
     else:
         path = _round_rect_path(rect, radius)
@@ -834,6 +857,12 @@ def _draw_bubble(
     painter.setBrush(Qt.NoBrush)
     if style == BUBBLE_STYLE_STICKER:
         painter.setPen(QPen(QColor(255, 255, 255, 205), 2.0))
+    elif style == BUBBLE_STYLE_SWOOSH:
+        edge = qcolor(bubble_color).lighter(156) if is_guard else QColor("#B5C5DA")
+        stroke = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        stroke.setColorAt(0.0, with_alpha(edge, round(alpha * 0.52)))
+        stroke.setColorAt(1.0, with_alpha(edge, round(alpha * 0.17)))
+        painter.setPen(QPen(QBrush(stroke), 1.0))
     elif style in SOFT_BUBBLE_STYLES:
         painter.setPen(QPen(QColor(255, 255, 255, 46), 1.0))
     else:
@@ -1111,7 +1140,7 @@ def _tail_tip(rect: QRectF, avatar_rect: QRectF | None) -> QPointF:
 def _bubble_swoosh_path(rect: QRectF, radius: float, tip: QPointF) -> QPainterPath:
     """弧形尾巴：顶边顺势斜切到尖角，尖角贴在头像右下角（参考图那种）。"""
     left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
-    r = max(2.0, min(radius, rect.height() / 2.0))
+    r = min(max(2.0, radius), rect.width() / 2.0, rect.height() / 2.0)
     tip_x = min(tip.x(), left - 4.0)
     tip_y = min(max(tip.y(), top + 5.0), top + min(rect.height() * 0.46, 17.0))
     shoulder = min(left + max(16.0, r * 1.15), right - r)
@@ -1400,6 +1429,99 @@ def _draw_paid_background(
         drawer(painter, rect, msg, cfg)
 
 
+_PAID_EFFECT_SECONDS = {KIND_GIFT: 1.20, KIND_SUPER_CHAT: 1.55}
+_GUARD_EFFECT_SECONDS = {3: 1.25, 2: 1.50, 1: 1.80}
+
+
+def paid_effect_duration(msg: DanmakuMessage) -> float:
+    if msg.kind == KIND_GUARD:
+        return _GUARD_EFFECT_SECONDS.get(msg.guard_level, 1.25)
+    return _PAID_EFFECT_SECONDS.get(msg.kind, 0.0)
+
+
+def draw_paid_effect(
+    painter: QPainter, rect: QRectF, msg: DanmakuMessage, cfg: AppConfig, progress: float
+) -> None:
+    """实时绘制卡片边缘的短动效，沿用各窗口的卡片尺寸。"""
+    ap = cfg.appearance
+    color = accent_color(msg, cfg)
+    radius = max(0.0, min(float(ap.item_radius), rect.width() / 2.0, rect.height() / 2.0))
+    strength = min(1.0, progress * 8.0) * (1.0 - progress) ** 1.2
+    edge = rect.adjusted(1.0, 1.0, -1.0, -1.0)
+    clip = QPainterPath()
+    clip.addRoundedRect(rect, radius, radius)
+
+    painter.save()
+    try:
+        painter.setClipPath(clip, Qt.IntersectClip)
+        painter.setBrush(Qt.NoBrush)
+        if msg.kind == KIND_GIFT:
+            # 星芒从右上角沿两条边散开，留开正文和译文。
+            painter.setPen(QPen(with_alpha(color, round(125 * strength)), 1.5))
+            painter.drawRoundedRect(edge, radius, radius)
+            inset = max(3.0, min(6.0, float(ap.item_padding) * 0.55))
+            for index in range(7):
+                age = progress - index * 0.035
+                if age <= 0.0:
+                    continue
+                travel = (12.0 + index * 4.5) * (1.0 - (1.0 - age) ** 2)
+                x = rect.right() - inset
+                y = rect.top() + inset
+                if index % 2 == 0:
+                    x -= travel
+                else:
+                    y += travel
+                size = (3.6 - 0.23 * index) * (1.0 - age * 0.65)
+                star = QPainterPath()
+                star.moveTo(x, y - size)
+                star.quadTo(x + size * 0.20, y - size * 0.20, x + size, y)
+                star.quadTo(x + size * 0.20, y + size * 0.20, x, y + size)
+                star.quadTo(x - size * 0.20, y + size * 0.20, x - size, y)
+                star.quadTo(x - size * 0.20, y - size * 0.20, x, y - size)
+                star.closeSubpath()
+                opacity = round(250 * strength * min(1.0, age * 14.0))
+                painter.fillPath(star, with_alpha(color.lighter(158), opacity))
+        elif msg.kind == KIND_SUPER_CHAT:
+            # 金色光带斜向扫过卡片的上下沿，亮芯跟随边框移动。
+            span = max(28.0, min(110.0, rect.width() * 0.33))
+            x = rect.left() - span + progress * (rect.width() + span * 2.0)
+            light = QLinearGradient(x - span, rect.bottom(), x + span, rect.top())
+            light.setColorAt(0.0, with_alpha(color, 0))
+            light.setColorAt(0.38, with_alpha(color, round(120 * strength)))
+            light.setColorAt(0.55, with_alpha(color.lighter(170), round(250 * strength)))
+            light.setColorAt(0.75, with_alpha(color, round(110 * strength)))
+            light.setColorAt(1.0, with_alpha(color, 0))
+            brush = QBrush(light)
+            painter.setPen(QPen(brush, 2.2))
+            painter.drawRoundedRect(edge, radius, radius)
+            band = max(1.0, min(5.0, float(ap.item_padding) - 2.0))
+            painter.fillRect(QRectF(rect.left(), rect.top(), rect.width(), band), brush)
+            painter.fillRect(QRectF(rect.left(), rect.bottom() - band, rect.width(), band), brush)
+        else:
+            # 舰长、提督和总督依次叠加冷蓝、紫、金的扩散边环。
+            guard_color = {
+                3: ap.bubble_color_captain,
+                2: ap.bubble_color_admiral,
+                1: ap.bubble_color_governor,
+            }.get(msg.guard_level)
+            if guard_color:
+                color = qcolor(guard_color)
+            ring_count = {1: 3, 2: 2}.get(msg.guard_level, 1)
+            rim = max(1.0, min(6.0, float(ap.item_padding) - 2.0))
+            for index in range(ring_count):
+                age = progress - index * 0.14
+                if age <= 0.0:
+                    continue
+                inset = 1.0 + rim * (1.0 - age) ** 2
+                opacity = round(245 * min(1.0, age * 12.0) * (1.0 - progress))
+                line = rect.adjusted(inset, inset, -inset, -inset)
+                ring_radius = max(0.0, radius - inset)
+                painter.setPen(QPen(with_alpha(color.lighter(174), opacity), 1.4 + 0.4 * index))
+                painter.drawRoundedRect(line, ring_radius, ring_radius)
+    finally:
+        painter.restore()
+
+
 def _draw_background(painter: QPainter, rect: QRectF, msg: DanmakuMessage, cfg: AppConfig) -> None:
     ap = cfg.appearance
     radius = float(ap.item_radius)
@@ -1447,10 +1569,12 @@ def _draw_header(
     badge: str,
     badge_font: QFont,
     time_text: str,
+    time_font: QFont | None,
     time_w: float,
     level_w: float,
     medal_w: float,
     badge_h: float,
+    badge_gap: float,
     outline: QColor | None,
     outline_width: float,
     shadow: QColor | None,
@@ -1477,15 +1601,14 @@ def _draw_header(
 
     # 徽章对齐名字的第一行，名字折行时不会浮到中间
     badge_top = _badge_top(y, height, badge_h, name_block)
-    gap = max(4.0, ap.font_size * 0.18)
     if level_w > 0:
         draw_level(painter, cursor, badge_top, badge_h, msg.user_level, ap.font_family)
-        cursor += level_w + gap
+        cursor += level_w + badge_gap
     if medal_w > 0:
         draw_medal(painter, cursor, badge_top, badge_h, msg, ap.font_family, ap.medal_color)
         if msg.guard_level:
             fx_rect = QRectF(cursor, badge_top, medal_w, badge_h)
-        cursor += medal_w + gap
+        cursor += medal_w + badge_gap
 
     if name_block is not None:
         name_color = qcolor(ap.name_color)
@@ -1501,10 +1624,9 @@ def _draw_header(
             shadow,
             shadow_offset,
         )
-        cursor += name_block.width
+        cursor += name_block.natural_width(name_block.width)
 
-    if time_text and time_w > 0:
-        time_font = pick_font(max(8, ap.font_size * 0.6), cap=content_size)
+    if time_font is not None and time_w > 0:
         start = max(cursor, right_edge - time_w)
         # 空间实在不够就不画时间，避免和用户名叠在一起
         if start + time_w <= right_edge + 1.0:

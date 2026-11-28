@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEasingCurve, QPointF, QTimer, QVariantAnimation, Qt
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QTimer, QVariantAnimation, Qt
 from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QWidget
 
@@ -12,10 +12,11 @@ from ..config import AppConfig
 from ..models import KIND_DANMAKU, KIND_SUPER_CHAT, DanmakuMessage
 from .avatar import AvatarLoader
 from .badge import draw_guard_fx
-from .renderer import NATIVE_EMOTE_KEY, VisualItem, render_item
+from .renderer import NATIVE_EMOTE_KEY, VisualItem, draw_paid_effect, paid_effect_duration, render_item
 
-# 大航海牌特效的刷新节拍（≈30fps，够顺滑又不吃 CPU）
+# 大航海牌与付费条目动效共用刷新节拍（≈30fps）。
 FX_FRAME_MS = 33
+MAX_VISIBLE_PAID_EFFECTS = 4
 
 # 新弹幕淡入：不是「啪」地整条出现，而是在 0.45 秒里由淡转实，
 # 配合滚动缓动一起用，观感柔和很多
@@ -101,7 +102,7 @@ class DanmakuView(QWidget):
         self._fade_timer.setInterval(FADE_FRAME_MS)
         self._fade_timer.timeout.connect(self._tick_fade)
 
-        # 舰长牌特效时钟：只有画面上存在大航海牌时才跑
+        # 大航海牌与付费条目动效共用时钟。
         self._fx_phase = 0.0
         self._fx_timer = QTimer(self)
         self._fx_timer.setInterval(FX_FRAME_MS)
@@ -578,7 +579,7 @@ class DanmakuView(QWidget):
         painter.end()
 
     def paint_content(self, painter: QPainter, target: str = "main") -> None:
-        """把当前画面（气泡、原文、译文、大航海特效）画到 painter 上。
+        """把当前画面（气泡、原文、译文、动效）画到 painter 上。
 
         target 决定「这批译文该不该出现」：
           "main"   本地主窗：只画日语译文（中文弹幕的中译日）
@@ -609,9 +610,9 @@ class DanmakuView(QWidget):
         # 顶部淡出区略放宽，弹幕是「慢慢化开」而不是走到边上被切掉
         fade = min(90.0, max(26.0, view_height * 0.16))
         right_align = ap.align_right
-        fx_on = ap.guard_effect
         now = time.monotonic()
         phase = self._fx_phase
+        paid_effects = 0
         if inset:
             painter.setClipRect(
                 0, int(inset), int(view_width), max(0, int(view_height - inset))
@@ -634,13 +635,17 @@ class DanmakuView(QWidget):
                     painter.setOpacity(alpha)
                     x = view_width - margin - item_w if right_align else margin
                     painter.drawPixmap(QPointF(x, top), pixmap)
-                    if fx_on and fx_rect is not None:
+                    if ap.paid_entry_effect and paid_effects < MAX_VISIBLE_PAID_EFFECTS:
+                        duration = paid_effect_duration(item.msg)
+                        if 0.0 <= age < duration:
+                            draw_paid_effect(
+                                painter, QRectF(x, top, item_w, item_h),
+                                item.msg, self._cfg, age / duration,
+                            )
+                            paid_effects += 1
+                    if ap.guard_effect and fx_rect is not None:
                         draw_guard_fx(
-                            painter,
-                            fx_rect.translated(x, top),
-                            item.msg.guard_level,
-                            phase,
-                            now - item.born,
+                            painter, fx_rect.translated(x, top), item.msg.guard_level, phase, age
                         )
             cursor -= item_h + ap.item_spacing
             if cursor < -200:
@@ -780,23 +785,26 @@ class DanmakuView(QWidget):
         self._request_repaint()
 
     # ------------------------------------------------------------------
-    # 大航海牌特效
-    def _has_fx(self) -> bool:
-        return any(item.fx_rect is not None for item in self._items)
-
-    def _sync_fx(self) -> None:
-        """只在需要时跑动画定时器：没有舰长牌 / 窗口隐藏 / 用户关闭特效就停。"""
-        want = (
-            self._has_fx()
-            and self._cfg.appearance.guard_effect
-            and self._is_displayed()
+    # 大航海牌与付费条目动效
+    def _sync_fx(self) -> bool:
+        """窗口可见且仍有动画需要绘制时运行定时器。"""
+        ap = self._cfg.appearance
+        now = time.monotonic()
+        want = self._is_displayed() and any(
+            (ap.guard_effect and item.fx_rect is not None)
+            or (ap.paid_entry_effect and now - item.born < paid_effect_duration(item.msg))
+            for item in self._items
         )
         if want and not self._fx_timer.isActive():
             self._fx_timer.start()
         elif not want and self._fx_timer.isActive():
             self._fx_timer.stop()
+        return want
 
     def _tick_fx(self) -> None:
+        if not self._sync_fx():
+            self._request_repaint()
+            return
         self._fx_phase += FX_FRAME_MS / 1000.0
         if self._fx_phase > 3600.0:  # 防止长时间运行后精度变差
             self._fx_phase -= 3600.0

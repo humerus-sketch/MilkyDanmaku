@@ -188,15 +188,12 @@ class AppearanceConfig:
     shadow_offset: int = 2
     shadow_alpha: int = 170
 
-    # QQ 风格气泡：普通弹幕的正文装进一个带小尾巴的圆角气泡里
+    # 普通弹幕的正文和译文共用气泡。
     bubble_enabled: bool = True
     bubble_color: str = "#20242C"
     bubble_opacity: int = 90
     bubble_radius: int = 14
-    # 气泡款式：pill=胶囊（默认，两端全圆）/ tuck=贴肩 / onecorner=收一角 / sail=软肩水滴 / nub=圆苞
-    # bevel=缓斜 / swoosh=弧形尖尾 / classic=经典小三角 / soft=软糖圆角 / neko=猫耳 / cloud=云朵 / sticker=贴纸
-    # tail=喉管 / neck=脖颈 / fin_fit=贴弧（顺着头像圆弧，无尖角）
-    bubble_style: str = "px_frame"  # 默认游戏风格双框，见 renderer.DEFAULT_BUBBLE_STYLE
+    bubble_style: str = "swoosh"  # 默认柔和圆角，见 renderer.DEFAULT_BUBBLE_STYLE
     bubble_tail: bool = True
     # 像素字体：内置 Zpix 点阵字，字号自动吸附到 12 的倍数并关闭文字抗锯齿
     pixel_font: bool = False
@@ -212,6 +209,7 @@ class AppearanceConfig:
     paid_bg_opacity: int = 85
     # 付费条目款式：glow=色晕渐变 / card=原生色卡 / glass=玻璃卡片 / bar=极简侧带 / classic=经典左侧细条
     paid_style: str = "glow"
+    paid_entry_effect: bool = True
     item_radius: int = 12
     item_padding: int = 9
     item_spacing: int = 8
@@ -437,8 +435,6 @@ def _coerce(current: Any, value: Any) -> tuple[bool, Any]:
     return False, None
 
 
-# 已下线的款式（旧配置 / 旧预设里可能还存着）不再单独迁移，统一落到当前默认款，
-# 也就是游戏风格的双框。认不出的值同样按默认处理，不会退化成"什么都没有"。
 def normalize_bubble_style(value: Any) -> str:
     """把款式名收敛成当前存在的款式；已下线或认不出的落回默认款。"""
     from .ui.renderer import BUBBLE_STYLES, DEFAULT_BUBBLE_STYLE

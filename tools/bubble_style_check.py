@@ -141,7 +141,7 @@ def main() -> int:
 
     print("\n=== A 默认值 ===")
     check(
-        "默认款式是游戏风格双框",
+        "默认款式是柔和圆角",
         cfg.appearance.bubble_style == DEFAULT_BUBBLE_STYLE,
         cfg.appearance.bubble_style,
     )
