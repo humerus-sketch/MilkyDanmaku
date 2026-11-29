@@ -273,6 +273,7 @@ class SettingsDialog(QDialog):
         self.apply_btn.setText(tr("btn.apply"))
         self.ok_btn.setText(tr("btn.ok"))
         self.search_box.setPlaceholderText(tr("settings.search"))
+        self.preview.retranslate()
 
     def _active_profile_text(self) -> str:
         name = self._store.active_profile

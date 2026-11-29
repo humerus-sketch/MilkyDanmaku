@@ -313,13 +313,18 @@ class DanmakuView(QWidget):
 
     @property
     def content_height(self) -> float:
-        """整摞弹幕占的高度（含上下留白，逻辑像素）。预览用它决定画布要多大。"""
+        """主播窗内容的总高度（含上下留白，逻辑像素）。"""
+        return self.content_height_for("main")
+
+    def content_height_for(self, target: str) -> float:
+        """按目标窗口实际显示的译文版式计算内容高度。"""
         if not self._items:
             return 0.0
-        spacing = float(self._cfg.appearance.item_spacing)
-        total = sum(self._main_height(item) for item in self._items)
-        total += spacing * max(0, len(self._items) - 1)
-        return total + float(self._cfg.appearance.content_margin) * 2
+        ap = self._cfg.appearance
+        split = self._split_trans()
+        total = sum(item.variant(target, split)[2] for item in self._items)
+        total += float(ap.item_spacing) * (len(self._items) - 1)
+        return total + float(ap.content_margin) * 2
 
     @property
     def history_scroll(self) -> float:

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 
-from PySide6.QtCore import QEvent, QRect, QTimer, Qt
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QRect, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -26,9 +27,11 @@ from ..models import (
     KIND_GUARD,
     KIND_SUPER_CHAT,
     DanmakuMessage,
+    Emote,
 )
 from .avatar import AvatarLoader
 from .danmaku_view import DanmakuView
+from .icon import logo_pixmap
 
 # 预览缩放档位：默认 75%（一屏能看到更多条），100% 与悬浮窗等大，
 # 往上是给「抠气泡形状」用的放大档
@@ -43,13 +46,26 @@ _BACKGROUNDS = {
     "checker": ["#202020", "#3A3A3A", "#202020"],
 }
 
-# 预览样例：每一条都配好日/中/英三份文本，展示时按目标语言挑「原文 + 译文」，
-# 保证译文方向永远和界面语言一致（中文界面不出现日语或英语译文）。
-# 发送者名字统一按预览里的显示顺序编号（0、1、2…），方便对着截图逐条说「第几条」。
+_TARGET_CHOICES = (("stream", "preview.target_obs"), ("main", "preview.target_main"))
+_BACKGROUND_CHOICES = tuple((name, f"preview.bg_{name}") for name in ("obs", *_BACKGROUNDS))
+_SAMPLE_CHOICES = (
+    ("all", "preview.sample_all"),
+    (KIND_DANMAKU, "preview.sample_chat"),
+    (KIND_GIFT, "preview.sample_gift"),
+    (KIND_SUPER_CHAT, "preview.sample_sc"),
+    (KIND_GUARD, "preview.sample_guard"),
+)
+_PREVIEW_FACE = "preview:milky-avatar"
+_PREVIEW_GIFT = "preview:milky-gift"
+_PREVIEW_NAMES = ("Mika", "Hana", "Nao", "Rin")
+_PREVIEW_EMOTE = "[礼盒]"
+
+# 日/中/英样例用于展示译文方向。分窗时日译中进推流窗，中译日进主播窗。
 # 字段：日语, 中文, 英文, 用户等级, 勋章等级, 勋章颜色, 大航海等级
 _SAMPLE_DANMAKU = [
-    ("初見です、応援してます！",
-     "初次见面，我会一直支持你的！", "First time here, cheering for you!",
+    ("初見です！夕焼けのステージに入った瞬間、曲と照明がぴったりで見入っちゃいました。",
+     "初次见面！走进夕阳下的舞台那一刻，音乐和灯光配合得太好了，我一下就看入迷了。",
+     "First time here! The music and lighting came together as soon as you stepped onto the stage at sunset.",
      14, 31, "#5C94FC", 0),
     ("このゲームのグラフィック、美しすぎる！",
      "这个游戏的画面也太好看了吧！", "The graphics in this game are gorgeous!",
@@ -81,18 +97,24 @@ def _pair(ja: str, zh: str, en: str, target: str, index: int) -> tuple[str, str]
     return ja, zh
 
 
-def build_sample_messages(target: str) -> list[DanmakuMessage]:
+def build_sample_messages(target: str, *, split_windows: bool = False) -> list[DanmakuMessage]:
     """生成预览用的样例弹幕（设置面板预览与文档截图共用同一套文案）。
 
-    发送者名字 = 该条在预览里的序号（0、1、2…），按「从上到下」的显示顺序排，
-    方便和截图对照着说「第几条的名字/气泡不对」。
+    截图工具沿用按顺序编号的样例；设置预览另外填入昵称和本地图片。
     """
     now = time.time()
     result: list[DanmakuMessage] = []
 
+    def sample_text(ja: str, zh: str, en: str, index: int) -> tuple[str, str, dict[str, str]]:
+        if split_windows:
+            content, translated = _pair(ja, zh, en, MUTUAL_ZH_JA, index)
+            return content, translated, {"zh" if index % 2 == 0 else "ja": translated}
+        content, translated = _pair(ja, zh, en, target, len(result))
+        return content, translated, {}
+
     def add_danmaku(index: int) -> None:
         ja, zh, en, level, medal_level, color, guard = _SAMPLE_DANMAKU[index]
-        content, translated = _pair(ja, zh, en, target, len(result))
+        content, translated, translations = sample_text(ja, zh, en, index)
         result.append(
             DanmakuMessage(
                 kind=KIND_DANMAKU,
@@ -102,9 +124,8 @@ def build_sample_messages(target: str) -> list[DanmakuMessage]:
                 timestamp=now,
                 translated=translated,
                 translate_state=2,
-                # 预览面板等同「本地主窗」，把译文标成日文让它一定落在主窗，
-                # 调译文颜色 / 字号时才有得看（真实运行时按语言分窗）
-                trans_lang="ja",
+                translations=translations,
+                trans_lang=next(iter(translations), "ja"),
                 user_level=level,
                 medal_name="Milu喵",
                 medal_level=medal_level,
@@ -125,13 +146,14 @@ def build_sample_messages(target: str) -> list[DanmakuMessage]:
                                  guard_level=guard_level, timestamp=now))
     add_danmaku(2)
     ja, zh, en, price, seconds = _SAMPLE_SC
-    content, translated = _pair(ja, zh, en, target, len(result))
+    content, translated, translations = sample_text(ja, zh, en, 0)
     # 总督（guard_level=1）：金色大航海牌 + 三层流光 / 双环 / 金芒特效
     result.append(DanmakuMessage(kind=KIND_SUPER_CHAT, uid=2002, username=str(len(result)),
                                  content=content, sc_price=price, sc_time=seconds,
                                  sc_deadline=time.monotonic() + seconds,
                                  timestamp=now, translated=translated, translate_state=2,
-                                 trans_lang="ja",
+                                 translations=translations,
+                                 trans_lang=next(iter(translations), "ja"),
                                  user_level=45, medal_name="Milu喵", medal_level=52,
                                  medal_color="#FFB62E", guard_level=1))
     result.append(DanmakuMessage(kind=KIND_ENTER, uid=2004, username=str(len(result)),
@@ -140,12 +162,51 @@ def build_sample_messages(target: str) -> list[DanmakuMessage]:
     return result
 
 
+def _sample_gift_icon() -> QPixmap:
+    """离线礼盒示意图，走实时礼物的图片排版和动效定位。"""
+    pixmap = QPixmap(56, 56)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#E36C9D"))
+    painter.drawRoundedRect(QRect(10, 25, 36, 25), 5, 5)
+    painter.setBrush(QColor("#FBB4D0"))
+    painter.drawRoundedRect(QRect(6, 18, 44, 12), 4, 4)
+    ribbon = QColor("#FFE9A8")
+    painter.fillRect(QRect(25, 18, 6, 32), ribbon)
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(ribbon, 4.0))
+    painter.drawEllipse(QRect(13, 7, 15, 12))
+    painter.drawEllipse(QRect(28, 7, 15, 12))
+    painter.end()
+    return pixmap
+
+
+class _PreviewView(DanmakuView):
+    layout_height_changed = Signal()
+    target = "stream"
+    _measured_height = 0.0
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        try:
+            self.paint_content(painter, target=self.target)
+        finally:
+            painter.end()
+        height = self.content_height_for(self.target)
+        if abs(self._measured_height - height) > 0.01:
+            self._measured_height = height
+            self.layout_height_changed.emit()
+
+
 class _Canvas(QWidget):
     """模拟直播画面的背景，用于检查弹幕可读性。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.kind = "game"
+        self.kind = "obs"
+        self.stream_bg = QColor("#000000")
         self.view: QWidget | None = None
 
     def resizeEvent(self, event) -> None:  # noqa: N802
@@ -155,6 +216,10 @@ class _Canvas(QWidget):
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
+        if self.kind == "obs":
+            painter.fillRect(self.rect(), self.stream_bg)
+            painter.end()
+            return
         painter.setRenderHint(QPainter.Antialiasing)
         colors = _BACKGROUNDS.get(self.kind, _BACKGROUNDS["game"])
         gradient = QLinearGradient(0, 0, self.width(), self.height())
@@ -196,6 +261,9 @@ class PreviewPane(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._loader = avatar_loader
+        self._gift_icon = _sample_gift_icon()
+        self._sample_options = self._replay_options(cfg)
+        self._sample_queue: deque[DanmakuMessage] = deque()
         self._zoom = DEFAULT_ZOOM
         self._syncing = False
         self.setMinimumWidth(340)
@@ -206,13 +274,12 @@ class PreviewPane(QWidget):
         root.setSpacing(8)
 
         header = QHBoxLayout()
+        self.target_combo = QComboBox()
         self.bg_combo = QComboBox()
-        self.bg_combo.addItem(tr("preview.bg_game"), "game")
-        self.bg_combo.addItem(tr("preview.bg_dark"), "dark")
-        self.bg_combo.addItem(tr("preview.bg_light"), "light")
-        self.bg_combo.addItem(tr("preview.bg_green"), "green")
-        self.bg_combo.addItem(tr("preview.bg_checker"), "checker")
-        self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
+        self.sample_combo = QComboBox()
+        for combo, choices in self._choices():
+            for value, label in choices:
+                combo.addItem(tr(label), value)
         self.zoom_combo = QComboBox()
         for zoom in ZOOM_STEPS:
             self.zoom_combo.addItem(f"{int(round(zoom * 100))}%", zoom)
@@ -221,12 +288,16 @@ class PreviewPane(QWidget):
         # 先摆到默认档位再连信号，免得初始化时触发一次 resize
         self.zoom_combo.setCurrentIndex(ZOOM_STEPS.index(DEFAULT_ZOOM))
         self.zoom_combo.currentIndexChanged.connect(self._on_zoom_changed)
-        self.refresh_btn = QPushButton(tr("btn.refresh"))
-        self.refresh_btn.clicked.connect(self.refresh)
+        self.refresh_btn = QPushButton(tr("preview.replay"))
+        header.addWidget(self.target_combo, 1)
         header.addWidget(self.bg_combo, 1)
         header.addWidget(self.zoom_combo, 0)
-        header.addWidget(self.refresh_btn, 0)
         root.addLayout(header)
+
+        playback = QHBoxLayout()
+        playback.addWidget(self.sample_combo, 1)
+        playback.addWidget(self.refresh_btn)
+        root.addLayout(playback)
 
         # 缩放＝整体等比缩放（像浏览器缩放）：画布宽度始终铺满，
         # 逻辑排版宽度 = 画布宽 / zoom，所以缩小/放大都不留白、不出横向滚动条。
@@ -241,18 +312,19 @@ class PreviewPane(QWidget):
         root.addWidget(self.scroll, 1)
         self.canvas.installEventFilter(self)
 
-        self.view = DanmakuView(cfg, avatar_loader, avatar_loader, self.canvas)
+        self._update_stream_background()
+        self.view = _PreviewView(self._preview_cfg(), avatar_loader, avatar_loader, self.canvas)
         self.canvas.view = self.view
         self.view.setGeometry(self.canvas.rect())
         self.view.show()
 
-        self._timers: list[QTimer] = []
         # 画布尺寸的重算推迟一拍：布局还没算完时 scroll 的尺寸是旧的。
         # 用挂在 self 上的定时器，窗口销毁时一起收掉，不会在关闭后回调。
         self._sync_timer = QTimer(self)
         self._sync_timer.setSingleShot(True)
         self._sync_timer.setInterval(0)
         self._sync_timer.timeout.connect(self._sync_canvas_size)
+        self.view.layout_height_changed.connect(self._sync_timer.start)
         self._restore_timer = QTimer(self)
         self._restore_timer.setSingleShot(True)
         self._restore_timer.setInterval(0)
@@ -261,12 +333,42 @@ class PreviewPane(QWidget):
         self._start_timer.setSingleShot(True)
         self._start_timer.setInterval(120)
         self._start_timer.timeout.connect(self.refresh)
+        self._replay_timer = QTimer(self)
+        self._replay_timer.setInterval(85)
+        self._replay_timer.timeout.connect(self._play_next)
+        self.target_combo.currentIndexChanged.connect(self._on_target_changed)
+        self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
+        self.sample_combo.currentIndexChanged.connect(lambda _index: self.refresh())
+        self.refresh_btn.clicked.connect(self.refresh)
         self._scroll_ratio_v = 0.0
         self._scroll_ratio_h = 0.0
         self._sync_timer.start()
         self._start_timer.start()
 
-    # ------------------------------------------------------------------
+    def _choices(self) -> tuple:
+        return (
+            (self.target_combo, _TARGET_CHOICES),
+            (self.bg_combo, _BACKGROUND_CHOICES),
+            (self.sample_combo, _SAMPLE_CHOICES),
+        )
+
+    def retranslate(self) -> None:
+        for combo, choices in self._choices():
+            for index, (_value, label) in enumerate(choices):
+                combo.setItemText(index, tr(label))
+        self.zoom_combo.setToolTip(tr("preview.zoom_hint"))
+        self.refresh_btn.setText(tr("preview.replay"))
+        self.view.retranslate()
+
+    def _on_target_changed(self, _index: int) -> None:
+        self.view.target = self.target_combo.currentData()
+        self.refresh()
+
+    def _update_stream_background(self) -> None:
+        color = QColor(str(self._cfg.appearance.stream_bg))
+        self.canvas.stream_bg = color if color.isValid() else QColor("#000000")
+        self.canvas.update()
+
     def _on_bg_changed(self, _index: int) -> None:
         self.canvas.kind = self.bg_combo.currentData()
         self.canvas.update()
@@ -322,9 +424,9 @@ class PreviewPane(QWidget):
                 self.view.set_zoom(self._zoom)
             base_h = max(360, self.scroll.height() - 2)
             base_w = max(240, self.scroll.width() - 2)
-            content_h = self.view.content_height
+            content_h = self.view.content_height_for(self.view.target)
             height = max(base_h, int(round(content_h * self._zoom)) + 4)
-            if height > base_h:
+            if height > self.scroll.height() - 2:
                 # 内容比可视区高 → 竖向滚动条会占掉宽度，把它让出来，
                 # 免得白出一条几像素的横向滚动条
                 base_w = max(240, base_w - self.scroll.verticalScrollBar().sizeHint().width())
@@ -334,7 +436,11 @@ class PreviewPane(QWidget):
             #   看清气泡形状的同时换行位置不变，超出部分用滚动条平移。
             width = int(round(base_w * max(1.0, self._zoom)))
             if self.canvas.width() != width or self.canvas.height() != height:
+                vbar = self.scroll.verticalScrollBar()
+                at_bottom = vbar.value() == vbar.maximum()
                 self.canvas.setFixedSize(width, height)
+                if at_bottom:
+                    vbar.setValue(vbar.maximum())
         finally:
             self._syncing = False
 
@@ -347,38 +453,94 @@ class PreviewPane(QWidget):
         nearest = min(ZOOM_STEPS, key=lambda step: abs(step - float(zoom)))
         self.zoom_combo.setCurrentIndex(ZOOM_STEPS.index(nearest))
 
+    @staticmethod
+    def _replay_options(cfg: AppConfig) -> tuple:
+        return (
+            cfg.translation.split_windows,
+            cfg.translation.target_lang,
+            cfg.appearance.animate,
+            cfg.appearance.paid_entry_effect,
+            cfg.appearance.guard_effect,
+        )
+
     def set_config(self, cfg: AppConfig) -> None:
         self._cfg = cfg
         self.view.set_config(self._preview_cfg())
+        self._update_stream_background()
+        options = self._replay_options(cfg)
+        if self._sample_options != options:
+            self._sample_options = options
+            self.refresh()
+        self._sync_timer.start()
 
     def refresh(self) -> None:
-        for timer in self._timers:
-            timer.stop()
-            timer.deleteLater()
-        self._timers.clear()
+        self._start_timer.stop()
+        self._replay_timer.stop()
         self.view.clear()
-        messages = self._sample_messages()
-        delay = 0
-        for message in messages:
-            timer = QTimer(self)
-            timer.setSingleShot(True)
-            timer.timeout.connect(lambda m=message: self.view.add_message(m))
-            timer.start(delay)
-            self._timers.append(timer)
-            delay += 90
-        # 全部条目渲染完再量一次高度：画布要长到能装下整摞弹幕，
-        # 否则最上面几条会被裁到画布外面（原来的预览就是这样丢的）
-        settle = QTimer(self)
-        settle.setSingleShot(True)
-        settle.timeout.connect(self._sync_canvas_size)
-        settle.start(delay + 260)
-        self._timers.append(settle)
+        self._loader.put(_PREVIEW_FACE, logo_pixmap(96))
+        self._loader.put(_PREVIEW_GIFT, self._gift_icon)
+        self._sample_queue = deque(self._sample_messages())
+        vbar = self.scroll.verticalScrollBar()
+        vbar.setValue(vbar.maximum())
+        # 相邻的付费样例在各自动效结束前依次入场，方便检查同屏效果。
+        self._replay_timer.start()
+        self._play_next()
+
+    def _play_next(self) -> None:
+        if self._sample_queue:
+            message = self._sample_queue.popleft()
+            if message.kind == KIND_SUPER_CHAT:
+                message.sc_deadline = time.monotonic() + message.sc_time
+            self.view.add_message(message)
+        if not self._sample_queue:
+            self._replay_timer.stop()
 
     def _preview_cfg(self) -> AppConfig:
         cfg = self._cfg.clone()
         cfg.appearance.max_items = max(4, min(8, cfg.appearance.max_items))
+        cfg.appearance.wheel_history = True  # 由外层滚动区展示超出视野的样例
         return cfg
 
     def _sample_messages(self) -> list[DanmakuMessage]:
-        return build_sample_messages(self._cfg.translation.target_lang)
+        translation = self._cfg.translation
+        samples = build_sample_messages(
+            translation.target_lang, split_windows=translation.split_windows,
+        )
+        kind = self.sample_combo.currentData()
+        if kind == "all":
+            language = "zh" if self.view.target == "stream" else "ja"
+            chat = next(
+                (
+                    message for message in samples
+                    if message.kind == KIND_DANMAKU
+                    and not message.guard_level
+                    and language in message.translations
+                ),
+                samples[0],
+            )
+            interactions = [
+                next(message for message in samples if message.kind == sample_kind)
+                for sample_kind in (KIND_GIFT, KIND_SUPER_CHAT, KIND_GUARD)
+            ]
+            samples = [chat, *interactions]
+        else:
+            samples = [msg for msg in samples if msg.kind == kind]
 
+        for index, message in enumerate(samples):
+            message.username = _PREVIEW_NAMES[index]
+            if message.uid != 1001:
+                message.face = _PREVIEW_FACE
+            if message.kind == KIND_GIFT:
+                message.gift_icon_url = _PREVIEW_GIFT
+            if message.uid == 1000:
+                # 在长弹幕及对应译文里放入同一个行内表情。
+                message.emotes[_PREVIEW_EMOTE] = Emote(
+                    key=_PREVIEW_EMOTE, url=_PREVIEW_GIFT,
+                    width=self._gift_icon.width(), height=self._gift_icon.height(),
+                )
+                message.content += f" {_PREVIEW_EMOTE}"
+                message.translated += f" {_PREVIEW_EMOTE}"
+                message.translations = {
+                    lang: f"{text} {_PREVIEW_EMOTE}" for lang, text in message.translations.items()
+                }
+        return samples
