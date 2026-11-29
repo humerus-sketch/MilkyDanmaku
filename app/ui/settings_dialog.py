@@ -257,6 +257,9 @@ class SettingsDialog(QDialog):
 
         self._build_tabs()
 
+    def set_stream_width(self, width: int) -> None:
+        self.preview.set_stream_width(width)
+
     def _retranslate_chrome(self) -> None:
         """切换界面语言后刷新窗口框架上的文字（标题、底部按钮）。
 

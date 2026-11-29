@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 
-from PySide6.QtCore import QEvent, QRect, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QRect, QSignalBlocker, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
@@ -33,10 +34,10 @@ from .avatar import AvatarLoader
 from .danmaku_view import DanmakuView
 from .icon import logo_pixmap
 
-# 预览缩放档位：默认 75%（一屏能看到更多条），100% 与悬浮窗等大，
-# 往上是给「抠气泡形状」用的放大档
+# 主播窗默认 75%，OBS 默认把实际宽度等比缩到设置面板内。
 ZOOM_STEPS = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0)
 DEFAULT_ZOOM = 0.75
+_FIT_ZOOM = "fit"
 
 _BACKGROUNDS = {
     "game": ["#2B1055", "#7597DE", "#FF6B9D"],
@@ -264,7 +265,9 @@ class PreviewPane(QWidget):
         self._gift_icon = _sample_gift_icon()
         self._sample_options = self._replay_options(cfg)
         self._sample_queue: deque[DanmakuMessage] = deque()
-        self._zoom = DEFAULT_ZOOM
+        self._stream_width = 0
+        self._zoom = 1.0
+        self._zoom_choices = {"stream": _FIT_ZOOM, "main": DEFAULT_ZOOM}
         self._syncing = False
         self.setMinimumWidth(340)
         self.setMaximumWidth(440)
@@ -281,12 +284,8 @@ class PreviewPane(QWidget):
             for value, label in choices:
                 combo.addItem(tr(label), value)
         self.zoom_combo = QComboBox()
-        for zoom in ZOOM_STEPS:
-            self.zoom_combo.addItem(f"{int(round(zoom * 100))}%", zoom)
-        self.zoom_combo.setFixedWidth(78)
         self.zoom_combo.setToolTip(tr("preview.zoom_hint"))
-        # 先摆到默认档位再连信号，免得初始化时触发一次 resize
-        self.zoom_combo.setCurrentIndex(ZOOM_STEPS.index(DEFAULT_ZOOM))
+        self._populate_zoom_choices("stream")
         self.zoom_combo.currentIndexChanged.connect(self._on_zoom_changed)
         self.refresh_btn = QPushButton(tr("preview.replay"))
         header.addWidget(self.target_combo, 1)
@@ -299,10 +298,10 @@ class PreviewPane(QWidget):
         playback.addWidget(self.refresh_btn)
         root.addLayout(playback)
 
-        # 缩放＝整体等比缩放（像浏览器缩放）：画布宽度始终铺满，
-        # 逻辑排版宽度 = 画布宽 / zoom，所以缩小/放大都不留白、不出横向滚动条。
+        # 预览能独立缩放，放大后可滚动查看画布的边缘。
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(False)
+        self.scroll.setAlignment(Qt.AlignHCenter | Qt.AlignBottom)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setContentsMargins(0, 0, 0, 0)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
@@ -352,17 +351,40 @@ class PreviewPane(QWidget):
             (self.sample_combo, _SAMPLE_CHOICES),
         )
 
+    def _populate_zoom_choices(self, target: str) -> None:
+        with QSignalBlocker(self.zoom_combo):
+            self.zoom_combo.clear()
+            if target == "stream":
+                self.zoom_combo.addItem(tr("preview.zoom_fit"), _FIT_ZOOM)
+            for zoom in ZOOM_STEPS:
+                self.zoom_combo.addItem(f"{int(round(zoom * 100))}%", zoom)
+            self.zoom_combo.setFixedWidth(104 if target == "stream" else 78)
+            self.zoom_combo.setCurrentIndex(self.zoom_combo.findData(self._zoom_choices[target]))
+
     def retranslate(self) -> None:
         for combo, choices in self._choices():
             for index, (_value, label) in enumerate(choices):
                 combo.setItemText(index, tr(label))
+        fit_index = self.zoom_combo.findData(_FIT_ZOOM)
+        if fit_index >= 0:
+            self.zoom_combo.setItemText(fit_index, tr("preview.zoom_fit"))
         self.zoom_combo.setToolTip(tr("preview.zoom_hint"))
         self.refresh_btn.setText(tr("preview.replay"))
         self.view.retranslate()
 
     def _on_target_changed(self, _index: int) -> None:
         self.view.target = self.target_combo.currentData()
+        self._populate_zoom_choices(self.view.target)
+        self._sync_timer.start()
         self.refresh()
+
+    def set_stream_width(self, width: int) -> None:
+        """跟随 OBS 采集所用的实际弹幕视图；尺寸未就绪时回退到配置。"""
+        width = max(0, int(width))
+        if width != self._stream_width:
+            self._stream_width = width
+            if self.view.target == "stream":
+                self._sync_timer.start()
 
     def _update_stream_background(self) -> None:
         color = QColor(str(self._cfg.appearance.stream_bg))
@@ -378,9 +400,12 @@ class PreviewPane(QWidget):
         # 记下滚动位置的比例，缩放后按比例还原，视野不会突然跳到角落
         vbar = self.scroll.verticalScrollBar()
         hbar = self.scroll.horizontalScrollBar()
-        self._scroll_ratio_v = vbar.value() / vbar.maximum() if vbar.maximum() else 0.0
-        self._scroll_ratio_h = hbar.value() / hbar.maximum() if hbar.maximum() else 0.0
-        self._zoom = float(data) if data else 1.0
+        self._scroll_ratio_v = vbar.value() / vbar.maximum() if vbar.maximum() else 1.0
+        self._scroll_ratio_h = (
+            hbar.value() / hbar.maximum() if hbar.maximum()
+            else float(self._cfg.appearance.align_right)
+        )
+        self._zoom_choices[self.view.target] = data
         self._sync_canvas_size()
         self._restore_timer.start()
 
@@ -391,9 +416,9 @@ class PreviewPane(QWidget):
         hbar.setValue(int(round(self._scroll_ratio_h * hbar.maximum())))
 
     def _step_zoom(self, step: int) -> None:
-        index = self.zoom_combo.currentIndex() + step
-        index = max(0, min(self.zoom_combo.count() - 1, index))
-        self.zoom_combo.setCurrentIndex(index)
+        candidates = [zoom for zoom in ZOOM_STEPS if (zoom - self._zoom) * step > 1e-6]
+        if candidates:
+            self.set_zoom(min(candidates) if step > 0 else max(candidates))
 
     def eventFilter(self, watched, event: QEvent) -> bool:  # noqa: N802
         # Ctrl + 滚轮 = 缩放，和看图软件的习惯一致
@@ -410,39 +435,67 @@ class PreviewPane(QWidget):
         self._sync_timer.start()
 
     def _sync_canvas_size(self) -> None:
-        """按 zoom 撑开画布。
-
-        基准取**滚动区自身的尺寸**而不是 viewport：viewport 会因为滚动条出现/消失
-        而变化，用它会来回抖；滚动区尺寸只跟窗口有关，稳定。
-        """
+        # 基准取滚动区自身尺寸，避免滚动条出现时反复改变适应比例。
         if self._syncing:
             return
         self._syncing = True
         try:
-            # 先重排再量高度：缩放会改变换行，内容高度是重排之后才知道的
-            if abs(self.view.zoom - self._zoom) >= 1e-3:
+            available_width = max(1, self.scroll.width() - 2)
+            available_height = max(1, self.scroll.height() - 2)
+            base_height = max(360, available_height)
+            bar_width = self.scroll.verticalScrollBar().sizeHint().width()
+
+            if self.view.target == "stream":
+                width, height = self._stream_canvas_size(
+                    available_width, available_height, base_height, bar_width,
+                )
+            else:
+                self._zoom = float(self._zoom_choices["main"])
                 self.view.set_zoom(self._zoom)
-            base_h = max(360, self.scroll.height() - 2)
-            base_w = max(240, self.scroll.width() - 2)
-            content_h = self.view.content_height_for(self.view.target)
-            height = max(base_h, int(round(content_h * self._zoom)) + 4)
-            if height > self.scroll.height() - 2:
-                # 内容比可视区高 → 竖向滚动条会占掉宽度，把它让出来，
-                # 免得白出一条几像素的横向滚动条
-                base_w = max(240, base_w - self.scroll.verticalScrollBar().sizeHint().width())
-            # 缩小（<100%）：画布宽度铺满，逻辑排版宽度 = 画布宽 / zoom，
-            #   于是换行更宽、一屏装下更多条，也不会左右留白；
-            # 放大（>100%）：画布跟着变宽（逻辑宽度保持 100% 时的排版），
-            #   看清气泡形状的同时换行位置不变，超出部分用滚动条平移。
-            width = int(round(base_w * max(1.0, self._zoom)))
+                content_height = self.view.content_height_for("main")
+                height = max(base_height, round(content_height * self._zoom) + 4)
+                base_width = max(240, available_width)
+                if height > available_height:
+                    base_width = max(240, base_width - bar_width)
+                width = round(base_width * max(1.0, self._zoom))
+
             if self.canvas.width() != width or self.canvas.height() != height:
                 vbar = self.scroll.verticalScrollBar()
+                hbar = self.scroll.horizontalScrollBar()
                 at_bottom = vbar.value() == vbar.maximum()
+                at_right = self._cfg.appearance.align_right and hbar.value() == hbar.maximum()
                 self.canvas.setFixedSize(width, height)
                 if at_bottom:
                     vbar.setValue(vbar.maximum())
+                if at_right:
+                    hbar.setValue(hbar.maximum())
         finally:
             self._syncing = False
+
+    def _stream_canvas_size(
+        self, available_width: int, available_height: int, base_height: int, bar_width: int,
+    ) -> tuple[int, int]:
+        # Qt 控件的逻辑宽度与 OBS 源一致，缩放只改变画布上的显示尺寸。
+        layout_width = self._stream_width or max(240, self._cfg.window.width)
+        self.view.set_zoom(self.view.zoom, layout_width=layout_width)
+        content_height = self.view.content_height_for("stream")
+        selection = self._zoom_choices["stream"]
+        fit_width = available_width
+        if selection == _FIT_ZOOM:
+            zoom = min(1.0, fit_width / layout_width)
+            if max(base_height, math.ceil(content_height * zoom) + 4) > available_height:
+                fit_width = max(1, available_width - bar_width)
+                zoom = min(1.0, fit_width / layout_width)
+        else:
+            zoom = float(selection)
+
+        self._zoom = zoom
+        self.view.set_zoom(zoom, layout_width=layout_width)
+        width = max(1, math.ceil(layout_width * zoom))
+        if selection == _FIT_ZOOM:
+            width = min(fit_width, width)
+        height = max(base_height, math.ceil(content_height * zoom) + 4)
+        return width, height
 
     @property
     def zoom(self) -> float:
@@ -451,7 +504,7 @@ class PreviewPane(QWidget):
     def set_zoom(self, zoom: float) -> None:
         """供测试 / 快捷键调用：按档位就近匹配。"""
         nearest = min(ZOOM_STEPS, key=lambda step: abs(step - float(zoom)))
-        self.zoom_combo.setCurrentIndex(ZOOM_STEPS.index(nearest))
+        self.zoom_combo.setCurrentIndex(self.zoom_combo.findData(nearest))
 
     @staticmethod
     def _replay_options(cfg: AppConfig) -> tuple:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import replace
 
-from PySide6.QtCore import QObject, QTimer
+from PySide6.QtCore import QEvent, QObject, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -111,6 +111,7 @@ class MilkyApplication(QObject):
         self.overlay.disconnect_requested.connect(self.stop_feed)
         self.overlay.quit_requested.connect(self.quit)
         self.overlay.geometry_changed.connect(self._on_geometry_changed)
+        self.overlay.view.installEventFilter(self)
         self.overlay.click_through_changed.connect(self._on_click_through_changed)
         self.overlay.font_size_delta.connect(self._on_font_delta)
         self.overlay.stream_toggle_requested.connect(self.toggle_stream_visible)
@@ -243,6 +244,7 @@ class MilkyApplication(QObject):
         cfg.window.width, cfg.window.height = geo.width(), geo.height()
 
         dialog = SettingsDialog(cfg, self.store, self.avatar_loader, None)
+        dialog.set_stream_width(self.overlay.view.width())
         dialog.applied.connect(self.apply_config)
         dialog.feed_applied.connect(self.apply_feed_config)
         dialog.language_changed.connect(self._on_language_changed)
@@ -281,12 +283,24 @@ class MilkyApplication(QObject):
         set_language(cfg.ui.language)
         self.overlay.apply_config(cfg)
         self._sync_stream_window()
+        if self._settings is not None:
+            self._settings.set_stream_width(self.overlay.view.width())
         self._apply_hotkeys()
         if self._feed_signature() != old_feed:
             self._reset_feed_scene()
             self.start_feed()
         else:
             self._render_status()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        # OBS follows the view size during the resize, before the overlay saves its geometry.
+        if (
+            self._settings is not None
+            and watched is self.overlay.view
+            and event.type() == QEvent.Type.Resize
+        ):
+            self._settings.set_stream_width(event.size().width())
+        return super().eventFilter(watched, event)
 
     def _on_geometry_changed(self, rect) -> None:
         self.cfg.window.x, self.cfg.window.y = rect.x(), rect.y()

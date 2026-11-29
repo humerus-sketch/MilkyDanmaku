@@ -85,6 +85,7 @@ class DanmakuView(QWidget):
         # 预览缩放：只影响绘制与离屏渲染的清晰度，逻辑尺寸（换行宽度）保持不变。
         # 悬浮窗本体永远是 1.0。
         self._zoom = 1.0
+        self._layout_width: int | None = None
         # 滚轮回翻的位移（逻辑像素，0 = 跟着最新一条）。上限由「保留条数」决定，
         # 老弹幕被 _trim 丢掉之后自然也翻不到了。
         self._scroll = 0.0
@@ -135,17 +136,19 @@ class DanmakuView(QWidget):
         self._cfg = cfg
         self._rerender_all()
 
-    def set_zoom(self, zoom: float) -> None:
-        """设置绘制缩放（仅设置面板的预览用，悬浮窗保持 1.0）。
-
-        控件本身会按 zoom 放大（放进滚动区里），但**逻辑尺寸**取 控件尺寸 / zoom，
-        所以放大后只是整体变大、换行位置与 100% 时完全一致；离屏渲染的 dpr 同步乘
-        zoom，放大后文字不会糊。
-        """
-        zoom = max(0.5, min(4.0, float(zoom)))
-        if abs(zoom - self._zoom) < 1e-3:
+    def set_zoom(self, zoom: float, *, layout_width: int | None = None) -> None:
+        """设置预览缩放。指定逻辑宽度时，换行与左右对齐都以该宽度为准。"""
+        zoom = float(zoom)
+        if layout_width is None:
+            zoom = max(0.5, min(4.0, zoom))
+            zoom_unchanged = abs(zoom - self._zoom) < 1e-3
+        else:
+            zoom = min(4.0, zoom) if math.isfinite(zoom) and zoom > 0 else 1.0
+            zoom_unchanged = zoom == self._zoom
+        if layout_width == self._layout_width and zoom_unchanged:
             return
         self._zoom = zoom
+        self._layout_width = layout_width
         self._rerender_all()
 
     @property
@@ -162,7 +165,7 @@ class DanmakuView(QWidget):
             return []
         ap = self._cfg.appearance
         zoom = self._zoom
-        view_width = self.width() / zoom
+        view_width = self._logical_width()
         view_height = self.height() / zoom
         horizontal_margin = self._horizontal_margin(view_width)
         inset = float(self._top_inset)
@@ -669,11 +672,11 @@ class DanmakuView(QWidget):
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         split = self._split_trans()
 
-        # 缩放后一律用「逻辑坐标」布局：逻辑宽高 = 控件宽高 / zoom
+        # 在逻辑坐标中绘制，预览可固定宽度以匹配推流窗。
         zoom = self._zoom
         if zoom != 1.0:
             painter.scale(zoom, zoom)
-        view_width = self.width() / zoom
+        view_width = self._logical_width()
         view_height = self.height() / zoom
 
         horizontal_margin = self._horizontal_margin(view_width)
@@ -789,14 +792,18 @@ class DanmakuView(QWidget):
 
     # ------------------------------------------------------------------
     # 内部
+    def _logical_width(self) -> float:
+        if self._layout_width is not None:
+            return float(self._layout_width)
+        return self.width() / self._zoom
+
     def _horizontal_margin(self, view_width: float) -> float:
         # 窄窗保留条目的最小排版宽度，绘制和测量使用同一个水平边距。
         margin_limit = max(0.0, (view_width - MIN_LAYOUT_WIDTH) / 2.0)
         return min(max(0.0, float(self._cfg.appearance.content_margin)), margin_limit)
 
     def _render(self, msg: DanmakuMessage) -> VisualItem | None:
-        # 逻辑宽度（缩放后控件更宽，但排版宽度不变），保证放大不改变换行
-        view_width = self.width() / self._zoom
+        view_width = self._logical_width()
         width = max(MIN_LAYOUT_WIDTH, view_width - self._horizontal_margin(view_width) * 2.0)
         avatar = self._loader.get(msg.face) if msg.face and self._cfg.appearance.show_avatar else None
         # 缩放时把 dpr 一起乘上去：放大后的位图仍是 1:1 物理像素，不会糊

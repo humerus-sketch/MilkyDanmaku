@@ -463,6 +463,7 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "preview.bg_light": ("浅色", "ライト"),
     "preview.bg_green": ("绿幕", "グリーンバック"),
     "preview.bg_checker": ("透明格", "透過グリッド"),
+    "preview.zoom_fit": ("适应面板", "幅に合わせる"),
     "preview.zoom_hint": ("预览缩放（Ctrl + 滚轮也能调）", "プレビュー拡大（Ctrl + ホイールでも可）"),
 
     "win.tip": (
