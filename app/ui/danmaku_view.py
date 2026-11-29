@@ -43,6 +43,7 @@ MAX_RETAINED_INTERACTIONS = 12
 MAX_RETAINED_BACKFILL = 24
 MAX_REPAINT_ON_ASSET = 4
 MAX_TIMER_INTERVAL_MS = 2_147_483_647
+MIN_LAYOUT_WIDTH = 120.0
 
 
 def _sc_expired(msg: DanmakuMessage, now: float) -> bool:
@@ -163,9 +164,9 @@ class DanmakuView(QWidget):
         zoom = self._zoom
         view_width = self.width() / zoom
         view_height = self.height() / zoom
-        margin = float(ap.content_margin)
+        horizontal_margin = self._horizontal_margin(view_width)
         inset = float(self._top_inset)
-        cursor = view_height - margin + (0.0 if target == "stream" else self._scroll)
+        cursor = view_height - float(ap.content_margin) + (0.0 if target == "stream" else self._scroll)
         fade = min(90.0, max(26.0, view_height * 0.16))
         right_align = ap.align_right
         split = self._split_trans()
@@ -188,7 +189,7 @@ class DanmakuView(QWidget):
                     alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
                 layout = item.translation_layout(target, split)
                 if alpha > 0.01 and layout is not None:
-                    x = view_width - margin - item_w if right_align else margin
+                    x = view_width - horizontal_margin - item_w if right_align else horizontal_margin
                     entries.append((layout, x * zoom, top * zoom, alpha))
             cursor -= item_h + ap.item_spacing
             if cursor < -200:
@@ -670,10 +671,10 @@ class DanmakuView(QWidget):
         view_width = self.width() / zoom
         view_height = self.height() / zoom
 
-        margin = float(ap.content_margin)
+        horizontal_margin = self._horizontal_margin(view_width)
         inset = float(self._top_inset)
         # 回翻时整摞内容往下推，最旧的那条就从上方进入视野
-        cursor = view_height - margin + (0.0 if target == "stream" else self._scroll)
+        cursor = view_height - float(ap.content_margin) + (0.0 if target == "stream" else self._scroll)
         # 顶部淡出区略放宽，弹幕是「慢慢化开」而不是走到边上被切掉
         fade = min(90.0, max(26.0, view_height * 0.16))
         right_align = ap.align_right
@@ -701,7 +702,7 @@ class DanmakuView(QWidget):
                     alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
                 if alpha > 0.01:
                     painter.setOpacity(alpha)
-                    x = view_width - margin - item_w if right_align else margin
+                    x = view_width - horizontal_margin - item_w if right_align else horizontal_margin
                     painter.drawPixmap(QPointF(x, top), pixmap)
                     if item.sc_countdown is not None:
                         item.sc_countdown.draw(painter, x, top, item_w, now)
@@ -783,10 +784,15 @@ class DanmakuView(QWidget):
 
     # ------------------------------------------------------------------
     # 内部
+    def _horizontal_margin(self, view_width: float) -> float:
+        # 窄窗保留条目的最小排版宽度，绘制和测量使用同一个水平边距。
+        margin_limit = max(0.0, (view_width - MIN_LAYOUT_WIDTH) / 2.0)
+        return min(max(0.0, float(self._cfg.appearance.content_margin)), margin_limit)
+
     def _render(self, msg: DanmakuMessage) -> VisualItem | None:
-        margin = self._cfg.appearance.content_margin
         # 逻辑宽度（缩放后控件更宽，但排版宽度不变），保证放大不改变换行
-        width = max(120, self.width() / self._zoom - margin * 2)
+        view_width = self.width() / self._zoom
+        width = max(MIN_LAYOUT_WIDTH, view_width - self._horizontal_margin(view_width) * 2.0)
         avatar = self._loader.get(msg.face) if msg.face and self._cfg.appearance.show_avatar else None
         # 缩放时把 dpr 一起乘上去：放大后的位图仍是 1:1 物理像素，不会糊
         # （上限 5，免得 3 倍缩放 + 高分屏时离屏位图吃到几十 MB）

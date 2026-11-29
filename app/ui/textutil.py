@@ -5,31 +5,33 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import QPointF, QSizeF, Qt
+from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt
 from PySide6.QtGui import (
+    QBrush,
     QColor,
     QFont,
     QFontMetricsF,
     QPainter,
     QPixmap,
     QTextCharFormat,
-    QTextFormat,
     QTextLayout,
+    QTextLine,
     QTextOption,
 )
 
 # 正文里的表情占位符，例如 [鬼魂] / [比心] / [2026嘉然的画册_顿悟]
 EMOTE_RE = re.compile(r"\[[^\[\]\s]{1,24}\]")
-# QTextLayout 内部用来占住图片位置的对象替换符
-_PLACEHOLDER = "\ufffc"
+# 独立的 QTextLayout 不为图片对象测宽，使用透明字符保留图片位置。
+_IMAGE_SLOT = "\u25a1"
+_WRAP_OPPORTUNITY = "\u200b"
 
 
 class TextBlock:
     """自动换行的文本块，支持描边与阴影绘制，可内联图片（表情）。
 
     images 为 [(字符位置, QPixmap, 宽, 高, 占位宽)]，对应文本里的占位符。
-    占位符本身不绘制任何内容，宽度由 QTextLayout 的图片格式预留，
-    图片在文字画完后按行内坐标叠上去，因此描边逻辑完全不受影响。
+    隐藏字符的字距根据图片宽度设置，QTextLayout 据此换行。
+    图片在文字画完后按行内坐标绘制一次。
     """
 
     __slots__ = ("layout", "lines", "rows", "width", "height", "line_spacing", "text")
@@ -54,11 +56,12 @@ class TextBlock:
         images = images or []
         if images:
             ranges = []
-            for pos, _pixmap, img_w, img_h, slot_w in images:
+            slot_advance = max(1.0, QFontMetricsF(font).horizontalAdvance(_IMAGE_SLOT))
+            for pos, _pixmap, _img_w, _img_h, slot_w in images:
                 fmt = QTextCharFormat()
-                fmt.setObjectType(QTextFormat.ObjectTypes.ImageObject)
-                fmt.setProperty(QTextFormat.Property.ImageWidth, float(slot_w))
-                fmt.setProperty(QTextFormat.Property.ImageHeight, float(img_h))
+                fmt.setForeground(QBrush(Qt.transparent))
+                fmt.setFontLetterSpacingType(QFont.SpacingType.PercentageSpacing)
+                fmt.setFontLetterSpacing(100.0 * slot_w / slot_advance)
                 rng = QTextLayout.FormatRange()
                 rng.start = pos
                 rng.length = 1
@@ -83,10 +86,12 @@ class TextBlock:
             end = start + line.textLength()
             items: list[tuple[float, QPixmap, float, float]] = []
             row_h = line.height()
-            for pos, pixmap, img_w, img_h, _slot_w in images:
+            for pos, pixmap, img_w, img_h, slot_w in images:
                 if start <= pos < end:
-                    x_off = line.cursorToX(pos)[0]
-                    items.append((float(x_off), pixmap, img_w, img_h))
+                    leading = line.cursorToX(pos, QTextLine.Edge.Leading)[0]
+                    trailing = line.cursorToX(pos, QTextLine.Edge.Trailing)[0]
+                    x_off = min(leading, trailing) + (slot_w - img_w) / 2.0
+                    items.append((x_off, pixmap, img_w, img_h))
                     row_h = max(row_h, float(img_h))
             self.rows.append((line, row_h, items))
             y += row_h + self.line_spacing
@@ -118,7 +123,7 @@ class TextBlock:
             return
         cursor = y
         for line, row_h, items in self.rows:
-            pos = QPointF(x, cursor)
+            pos = QPointF(x, cursor + (row_h - line.height()) / 2.0)
             # 阴影 / 描边对所有行统一处理
             if shadow is not None and shadow_offset:
                 painter.setPen(shadow)
@@ -135,13 +140,8 @@ class TextBlock:
 
             for x_off, pixmap, img_w, img_h in items:
                 painter.drawPixmap(
-                    QPointF(x + x_off, cursor + (row_h - img_h) / 2.0),
-                    pixmap.scaled(
-                        max(1, int(round(img_w))),
-                        max(1, int(round(img_h))),
-                        Qt.IgnoreAspectRatio,
-                        Qt.SmoothTransformation,
-                    ),
+                    QRectF(x + x_off, cursor + (row_h - img_h) / 2.0, img_w, img_h),
+                    pixmap, QRectF(pixmap.rect()),
                 )
             cursor += row_h + self.line_spacing
 
@@ -164,14 +164,22 @@ class BodyBlock:
         pixmaps: dict | None = None,
         emote_size=None,
     ) -> None:
+        text = text or ""
+        text = text.replace("\r\n", "\u2028").replace("\r", "\u2028").replace("\n", "\u2028")
         prepared, images = _prepare(
-            text or "", emotes or {}, pixmaps or {}, emote_size, gap=max(2.0, float(font.pixelSize() or 12) * 0.10)
+            text, emotes or {}, pixmaps or {}, emote_size,
+            max_width=max(1.0, float(width)),
+            gap=max(2.0, float(font.pixelSize() or 12) * 0.10),
         )
         self._has_image = bool(images)
         self._impl = TextBlock(prepared, font, width, line_spacing, images)
         self.height = self._impl.height
         self._font = font
         self._first_char = _first_ink_char(text)
+
+    @property
+    def line_count(self) -> int:
+        return len(self._impl.rows)
 
     @property
     def is_rich(self) -> bool:
@@ -208,7 +216,7 @@ class BodyBlock:
 def _first_ink_char(text: str) -> str:
     """首行的第一个可见字符。前导空白跳过；以表情开头时放弃补偿。"""
     for ch in text or "":
-        if ch == _PLACEHOLDER:
+        if ch == "\ufffc":
             return ""
         if not ch.isspace():
             return ch
@@ -220,11 +228,13 @@ def _prepare(
     emotes: dict,
     pixmaps: dict,
     emote_size,
-    gap: float = 0.0,
+    *,
+    max_width: float,
+    gap: float,
 ) -> tuple[str, list[tuple[int, QPixmap, float, float, float]]]:
     """把可用的 `[名字]` 换成占位符并返回图片规格；没有可用表情时原样返回。
 
-    gap 是图片右侧额外预留的间距，避免表情和后面的文字贴在一起。
+    图片两侧可换行，预留的间距和图片合计不超过正文宽度。
     """
     if not text or not emotes:
         return text, []
@@ -232,6 +242,7 @@ def _prepare(
     images: list[tuple[int, QPixmap, float, float, float]] = []
     last = 0
     length = 0
+    gap = min(gap, max_width / 8.0)
     for match in EMOTE_RE.finditer(text):
         key = match.group(0)
         emote = emotes.get(key)
@@ -243,13 +254,16 @@ def _prepare(
         width, height = emote_size(emote) if emote_size else (emote.width, emote.height)
         if width <= 0 or height <= 0:
             continue
+        scale = min(1.0, (max_width - gap) / width)
+        width *= scale
+        height *= scale
         segment = text[last:match.start()]
-        out.append(segment)
+        out.append(segment + _WRAP_OPPORTUNITY)
         # QTextLayout 使用 UTF-16 位置，非 BMP 字符在 Qt 中占两个单元。
-        length += len(segment.encode("utf-16-le", errors="surrogatepass")) // 2
-        images.append((length, pixmap, float(width), float(height), float(width) + gap))
-        out.append(_PLACEHOLDER)
-        length += 1
+        length += len(segment.encode("utf-16-le", errors="surrogatepass")) // 2 + 1
+        images.append((length, pixmap, width, height, width + gap))
+        out.append(_IMAGE_SLOT + _WRAP_OPPORTUNITY)
+        length += 2
         last = match.end()
     if not images:
         return text, []

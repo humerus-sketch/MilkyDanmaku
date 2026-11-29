@@ -48,8 +48,8 @@ NATIVE_EMOTE_KEY = "[原生表情]"
 GIFT_ICON_KEY = "[礼物图标]"
 _PAID_EFFECT_FOOTER = 14.0
 _LIGHT_BUBBLE_LEVEL = 176
-_LIGHT_BUBBLE_BODY = "#192946"
-_LIGHT_BUBBLE_SECONDARY = "#25385F"
+_LIGHT_BUBBLE_BODY = "#162747"
+_LIGHT_BUBBLE_SECONDARY = "#2C4168"
 
 
 class TransLayout:
@@ -339,7 +339,7 @@ def _trans_body(
         ap.line_spacing,
         msg.emotes,
         emote_pixmaps,
-        lambda emote: _emote_size(emote, ap.font_size, width),
+        lambda emote: _emote_size(emote, font.pixelSize(), width),
     )
 
 
@@ -375,12 +375,13 @@ def render_item(
         else ()
     )
 
-    padding = max(0.0, min(float(ap.item_padding), (max_width - 40.0) / 2.0))
+    # 普通弹幕使用气泡，柔和圆角款把昵称也收进同一张卡片。
+    bubble = bool(ap.bubble_enabled) and msg.kind == KIND_DANMAKU
+    bubble_style = bubble_style_of(ap) if bubble else ""
+    soft_bubble = bubble_style == BUBBLE_STYLE_SWOOSH
+    min_inner_width = 72.0 if soft_bubble else 40.0
+    padding = max(0.0, min(float(ap.item_padding), (max_width - min_inner_width) / 2.0))
     inner_width = max_width - padding * 2.0
-    avatar_gap = 12.0
-    requested_avatar = max(0.0, float(ap.avatar_size)) if ap.show_avatar else 0.0
-    avatar_size = min(requested_avatar, max(0.0, inner_width - avatar_gap - 60.0))
-    show_avatar = avatar_size > 0.0 and avatar_size >= min(12.0, requested_avatar)
 
     # 像素字体模式下：换成内置点阵字、字号吸附到 12 的倍数、禁合成粗体
     pixel_text = bool(getattr(ap, "pixel_font", False))
@@ -406,6 +407,16 @@ def render_item(
     )
     badge_font = pick_font(max(8, ap.font_size * 0.62), bold=True, cap=content_size)
 
+    avatar_gap = 12.0
+    reserved_text = 60.0
+    if soft_bubble:
+        # 给正文保留约四个字及两侧内边距。越窄越先收小头像和头像间隙。
+        desired_text = min(104.0, max(48.0, content_size * 4.0)) + 24.0
+        reserved_text = min(desired_text, max(60.0, inner_width * 0.72))
+        avatar_gap = min(9.0, max(5.0, (inner_width - reserved_text) * 0.24))
+    requested_avatar = max(0.0, float(ap.avatar_size)) if ap.show_avatar else 0.0
+    avatar_size = min(requested_avatar, max(0.0, inner_width - reserved_text - avatar_gap))
+    show_avatar = avatar_size > 0.0 and avatar_size >= min(12.0, requested_avatar)
     text_x = padding + (avatar_size + avatar_gap if show_avatar else 0.0)
     text_width = max_width - text_x - padding
 
@@ -413,23 +424,21 @@ def render_item(
     inner_gap = 6.0 if pixel_text else 3.0
     used_width = 0.0
 
-    # 普通弹幕使用气泡，柔和圆角款把昵称也收进同一张卡片。
-    bubble = bool(ap.bubble_enabled) and msg.kind == KIND_DANMAKU
-    bubble_style = bubble_style_of(ap) if bubble else ""
-    soft_bubble = bubble_style == BUBBLE_STYLE_SWOOSH
     bubble_fill = _bubble_fill_color(ap, msg, bubble_style) if bubble else QColor()
     light_bubble = (
         bubble
         and bubble_style not in PIXEL_BUBBLE_STYLES
         and bubble_fill.lightness() >= _LIGHT_BUBBLE_LEVEL
     )
-    vertical_padding = min(padding, 5.0) if soft_bubble else padding
+    vertical_padding = max(2.0, min(padding, 5.0)) if soft_bubble else padding
     height = vertical_padding * 2.0
     bubble_lift_px = bubble_lift(bubble_style) if bubble else 0.0
     bubble_drop_px = bubble_drop(bubble_style) if bubble else 0.0
     box_pad_x = 12.0 if soft_bubble else 10.0 if bubble else 0.0
     box_pad_y = 7.0 if soft_bubble else 8.0 if bubble else 0.0
-    translation_gap = inner_gap + (5.0 if soft_bubble else 0.0)
+    translation_gap = inner_gap
+    if soft_bubble:
+        translation_gap = min(18.0, max(9.0, trans_font.pixelSize() * 0.50 + 3.0))
     if bubble and bubble_style in PIXEL_BUBBLE_STYLES:
         # 像素框自带 3~5px 的边线，正文再让开一点才不会贴线
         box_pad_x = 15.0
@@ -562,8 +571,11 @@ def render_item(
     body_emotes = msg.emotes
     native = emote_pixmaps.get(NATIVE_EMOTE_KEY) if msg.emoji_img_url else None
     if native is not None and not native.isNull():
-        body = NATIVE_EMOTE_KEY
+        # DMJ 的原生贴图通常独占一条弹幕。仅在正文明确含占位符时按图文混排。
+        if NATIVE_EMOTE_KEY not in body:
+            body = NATIVE_EMOTE_KEY
         body_emotes = {
+            **body_emotes,
             NATIVE_EMOTE_KEY: Emote(key=NATIVE_EMOTE_KEY, width=native.width(), height=native.height()),
         }
     elif msg.emoji_img_url and not body.strip():
@@ -588,26 +600,20 @@ def render_item(
     if translation_uses_dark_ink:
         trans_color = QColor(_LIGHT_BUBBLE_SECONDARY)
 
-    def body_emote_size(emote: Emote) -> tuple[float, float]:
-        width, height = _emote_size(emote, ap.font_size, body_width)
-        if emote.key == NATIVE_EMOTE_KEY and width > body_width:
-            return body_width, height * body_width / width
-        return width, height
-
     body_block = BodyBlock(
         body, content_font, body_width, ap.line_spacing,
-        body_emotes, emote_pixmaps, body_emote_size,
+        body_emotes, emote_pixmaps,
+        lambda emote: _emote_size(emote, content_font.pixelSize(), body_width),
     )
     body_row_height = max(body_block.height, gift_height)
     height += body_row_height + box_pad_y * 2.0 + bubble_lift_px + bubble_drop_px
     content_width_body_only = gift_slot + body_block.natural_width(body_width)
     height_body_only = height
 
-    # ---- 头像纵向位置 ----
-    # 头像贴条目顶边、与名字行齐平；礼物 / SC / 进场这些没有气泡的条目也一样，
-    # 保证同一屏里不同条目的头像左对齐且纵坐标一致。
-    avatar_y = vertical_padding
-    height_floor = (vertical_padding * 2.0 + avatar_size) if show_avatar else 0.0
+    # 头像与气泡开头对齐，正文和译文换行时仍沿用同一位置。
+    avatar_y = vertical_padding + (2.0 if soft_bubble else 0.0)
+    avatar_rect = QRectF(padding, avatar_y, avatar_size, avatar_size) if show_avatar else None
+    height_floor = avatar_rect.bottom() + vertical_padding if avatar_rect is not None else 0.0
 
     # 一个「草」字的气泡只有 50px 宽，像素款左上角的小标签会直接戳出去；
     # 只有带小标签的两款需要撑够宽度，否则标签会戳到气泡外面
@@ -640,14 +646,23 @@ def render_item(
     body_shadow = None if solid_soft_bubble else shadow
     body_shadow_offset = shadow_offset if body_shadow is not None else 0.0
 
-    # 浅色气泡始终使用同一深色墨色。底色淡去时，逐渐补上一道浅色细边。
-    light_ink_outline = None
-    if light_bubble and outline is not None:
-        strength = max(0.0, min(1.0, (90.0 - ap.bubble_opacity) / 40.0))
+    # 浅色预设的默认深色字用独立细边保护；气泡透明度仍直接控制底色。
+    light_ink: tuple[QColor | None, float] = (None, 0.0)
+    if light_bubble:
+        strength = max(0.0, min(1.0, (82.0 - ap.bubble_opacity) / 48.0))
         if strength:
-            light_ink_outline = with_alpha(QColor("#F4F7FF"), round(220 * strength))
-    light_ink_edges = (light_ink_outline, min(outline_width, 1.0), None, 0.0)
+            light_ink = (
+                with_alpha(QColor("#F4F7FF"), round(242 * strength)),
+                0.8 + 0.4 * strength,
+            )
+    light_ink_edges = (*light_ink, None, 0.0)
     body_edges = (outline, body_outline_width, body_shadow, body_shadow_offset)
+    original_edges = light_ink_edges if body_uses_dark_ink else body_edges
+    translated_edges = light_ink_edges if translation_uses_dark_ink else body_edges
+    if soft_bubble:
+        # 分隔线的两侧各留足文字的描边和投影宽度。
+        edge_clearance = max(original_edges[1], original_edges[3], translated_edges[1])
+        translation_gap = max(translation_gap, 2.0 * edge_clearance + 4.0)
 
     effect_footer = 0.0
     if ap.paid_entry_effect and paid_effect_duration(msg):
@@ -662,10 +677,14 @@ def render_item(
     def _paint(trans_block: BodyBlock | None, *, placeholder: bool = False) -> PaintedVariant:
         trans_w = trans_block.natural_width(body_width) if trans_block is not None else 0.0
         ink_shift = 0.0
-        if trans_block is not None and not body_block.is_rich and not trans_block.is_rich:
-            # 用首字墨迹对齐原文和译文，补偿汉字、假名等字形不同的左侧留白。
+        if (
+            trans_block is not None
+            and body_block.line_count == trans_block.line_count == 1
+            and not body_block.is_rich and not trans_block.is_rich
+        ):
+            # 短句补偿首字留白，多行和表情直接共用正文起点。
             ink_delta = body_block.first_ink() - trans_block.first_ink()
-            ink_shift = max(-min(6.0, box_pad_x / 2.0), min(6.0, body_width - trans_w, ink_delta))
+            ink_shift = max(-min(2.0, box_pad_x / 2.0), min(2.0, body_width - trans_w, ink_delta))
         body_x = text_x + box_pad_x + gift_slot
         trans_x = body_x + ink_shift
         content_w = max(content_width_body_only, gift_slot + trans_w + ink_shift)
@@ -719,7 +738,7 @@ def render_item(
                     bubble_rect,
                     ap,
                     msg,
-                    QRectF(padding, avatar_y, avatar_size, avatar_size) if show_avatar else None,
+                    avatar_rect,
                     fill_color=bubble_fill,
                 )
             if header_height:
@@ -736,7 +755,7 @@ def render_item(
                     shadow=body_shadow if soft_bubble else shadow,
                     shadow_offset=body_shadow_offset if soft_bubble else shadow_offset,
                     soft_bubble=soft_bubble, light_bubble=soft_bubble and light_bubble,
-                    light_ink_outline=light_ink_outline,
+                    light_ink=light_ink,
                 )
             cy += header_space + bubble_lift_px + box_pad_y
 
@@ -752,18 +771,20 @@ def render_item(
                 body_x,
                 cy + (body_row_height - body_block.height) / 2.0,
                 body_color,
-                *(light_ink_edges if body_uses_dark_ink else body_edges),
+                *original_edges,
             )
             cy += body_row_height
 
             if trans_block is not None:
-                if soft_bubble and content_w >= 12.0:
-                    line_x = text_x + box_pad_x
+                if soft_bubble and bubble_content_w >= 12.0:
+                    line_x = min(body_x, trans_x)
                     line_y = cy + translation_gap / 2.0
-                    line_tint = QColor("#647BB4" if light_bubble else "#C5D4E7")
-                    line_color = with_alpha(line_tint, round(ap.bubble_opacity * 0.48))
+                    line_tint = QColor("#405A92" if light_bubble else "#C5D4E7")
+                    line_color = with_alpha(line_tint, round(ap.bubble_opacity * 0.72))
                     painter.setPen(QPen(line_color, 1.0))
-                    painter.drawLine(QPointF(line_x, line_y), QPointF(line_x + content_w, line_y))
+                    painter.drawLine(
+                        QPointF(line_x, line_y), QPointF(body_x + bubble_content_w, line_y)
+                    )
                 cy += translation_gap
                 display_trans_color = (
                     with_alpha(trans_color, 170 if px_colors is not None else 150)
@@ -775,13 +796,14 @@ def render_item(
                     cy,
                     trans_w,
                     display_trans_color,
-                    *(light_ink_edges if translation_uses_dark_ink else body_edges),
+                    *translated_edges,
                 )
                 trans.draw(painter)
 
-            if show_avatar:
+            if avatar_rect is not None:
                 _draw_avatar(
-                    painter, avatar, QRectF(padding, avatar_y, avatar_size, avatar_size), msg, dpr
+                    painter, avatar, avatar_rect, msg, dpr,
+                    rim_color=bubble_fill if soft_bubble and light_bubble else None,
                 )
         finally:
             painter.end()
@@ -999,7 +1021,7 @@ def _draw_bubble(
         and style in (BUBBLE_STYLE_SWOOSH, BUBBLE_STYLE_NEKO)
         and (avatar_rect is not None or rect.left() >= 8.0)
     ):
-        tip = _tail_tip(rect, avatar_rect)
+        tip = _tail_tip(rect, avatar_rect, center_on_avatar=style == BUBBLE_STYLE_SWOOSH)
 
     if style == BUBBLE_STYLE_TUCK:
         path = _round_rect_path(rect, max(3.0, min(radius, rect.height() / 2.0)))
@@ -1008,7 +1030,7 @@ def _draw_bubble(
     elif style == BUBBLE_STYLE_STICKER:
         path = _round_rect_path(rect, radius)
     elif tip is not None:
-        path = _bubble_swoosh_path(rect, radius, tip)
+        path = _bubble_swoosh_path(rect, radius, tip, tail_depth=22.0)
     else:
         path = _round_rect_path(rect, radius)
 
@@ -1032,8 +1054,11 @@ def _draw_bubble(
     elif style == BUBBLE_STYLE_SWOOSH:
         stroke = QLinearGradient(rect.topLeft(), rect.bottomLeft())
         if pale_fill:
-            stroke.setColorAt(0.0, with_alpha(QColor("#F8FBFF"), round(alpha * 0.80)))
-            stroke.setColorAt(1.0, with_alpha(fill_color.darker(142), round(alpha * 0.37)))
+            # 浅边在暗画面上拉出轮廓，外侧窄深边在亮画面上仍能辨认。
+            painter.setPen(QPen(with_alpha(fill_color.darker(205), round(alpha * 0.44)), 2.0))
+            painter.drawPath(path)
+            stroke.setColorAt(0.0, with_alpha(QColor("#F8FBFF"), round(alpha * 0.90)))
+            stroke.setColorAt(1.0, with_alpha(fill_color.darker(146), round(alpha * 0.42)))
         else:
             edge = qcolor(_guard_bubble_color(ap, msg)).lighter(156) if is_guard else QColor("#B5C5DA")
             stroke.setColorAt(0.0, with_alpha(edge, round(alpha * 0.52)))
@@ -1303,9 +1328,17 @@ def _round_rect_path(rect: QRectF, radius: float) -> QPainterPath:
     return path
 
 
-def _tail_tip(rect: QRectF, avatar_rect: QRectF | None) -> QPointF:
-    """尾巴尖端：有头像就落在头像右下角，没有头像则贴在气泡左侧。"""
+def _tail_tip(
+    rect: QRectF, avatar_rect: QRectF | None, *, center_on_avatar: bool = False,
+) -> QPointF:
+    """尾尖跟随头像可见圆弧；头像隐藏时与气泡边缘保持固定距离。"""
     if avatar_rect is not None and avatar_rect.isValid():
+        if center_on_avatar:
+            center = avatar_rect.center()
+            radius = avatar_rect.width() / 2.0
+            y = max(rect.top() + 5.0, min(center.y(), rect.top() + min(rect.height() * 0.46, 22.0)))
+            dx = math.sqrt(max(0.0, radius ** 2 - (y - center.y()) ** 2))
+            return QPointF(center.x() + dx - 1.0, y)
         return QPointF(
             avatar_rect.right() + 0.5,
             avatar_rect.bottom() - avatar_rect.height() * 0.06,
@@ -1313,12 +1346,14 @@ def _tail_tip(rect: QRectF, avatar_rect: QRectF | None) -> QPointF:
     return QPointF(rect.left() - 7.0, rect.top() + 13.0)
 
 
-def _bubble_swoosh_path(rect: QRectF, radius: float, tip: QPointF) -> QPainterPath:
+def _bubble_swoosh_path(
+    rect: QRectF, radius: float, tip: QPointF, *, tail_depth: float = 17.0,
+) -> QPainterPath:
     """弧形尾巴：顶边顺势斜切到尖角，尖角贴在头像右下角（参考图那种）。"""
     left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
     r = min(max(2.0, radius), rect.width() / 2.0, rect.height() / 2.0)
     tip_x = min(tip.x(), left - 4.0)
-    tip_y = min(max(tip.y(), top + 5.0), top + min(rect.height() * 0.46, 17.0))
+    tip_y = min(max(tip.y(), top + 5.0), top + min(rect.height() * 0.46, tail_depth))
     shoulder = min(left + max(16.0, r * 1.15), right - r)
 
     path = QPainterPath()
@@ -1772,7 +1807,7 @@ def _draw_header(
     shadow_offset: float,
     soft_bubble: bool,
     light_bubble: bool,
-    light_ink_outline: QColor | None,
+    light_ink: tuple[QColor | None, float],
 ) -> QRectF | None:
     """绘制头部，返回粉丝牌的矩形（大航海牌会据此叠加动画特效）。"""
     ap = cfg.appearance
@@ -1811,8 +1846,7 @@ def _draw_header(
         elif soft_bubble and name_color == qcolor(AppearanceConfig.name_color):
             name_color = QColor("#273A66" if light_bubble else "#DCE7F6")
             if light_bubble:
-                outline = light_ink_outline
-                outline_width = min(outline_width, 1.0)
+                outline, outline_width = light_ink
                 shadow = None
                 shadow_offset = 0.0
         name_block.draw(
@@ -1837,8 +1871,7 @@ def _draw_header(
                 time_block.draw(
                     painter, right_edge - time_block.natural_width(time_w),
                     y + (height - time_block.height) / 2.0,
-                    with_alpha(QColor(_LIGHT_BUBBLE_SECONDARY), 190),
-                    light_ink_outline, min(outline_width, 1.0),
+                    QColor(_LIGHT_BUBBLE_SECONDARY), *light_ink,
                 )
             else:
                 painter.setFont(time_font)
@@ -1867,6 +1900,8 @@ def _draw_avatar(
     rect: QRectF,
     msg: DanmakuMessage,
     dpr: float,
+    *,
+    rim_color: QColor | None = None,
 ) -> None:
     size = rect.width()
     circle = QPainterPath()
@@ -1891,6 +1926,8 @@ def _draw_avatar(
     else:
         name = msg.username.strip()
         color = _fallback_color(msg) if name else QColor("#303A49")
+        if rim_color is not None and name:
+            color = QColor.fromHsl(color.hslHue(), 104, 95)
         sheen = QLinearGradient(rect.topLeft(), rect.bottomRight())
         sheen.setColorAt(0.0, color.lighter(135))
         sheen.setColorAt(1.0, color)
@@ -1911,9 +1948,15 @@ def _draw_avatar(
             )
     painter.restore()
 
-    painter.setPen(QPen(QColor(255, 255, 255, 60), 1.2))
     painter.setBrush(Qt.NoBrush)
-    painter.drawEllipse(rect.adjusted(0.6, 0.6, -0.6, -0.6))
+    if rim_color is not None:
+        painter.setPen(QPen(with_alpha(rim_color.darker(250), 205), 1.6))
+        painter.drawEllipse(rect.adjusted(0.8, 0.8, -0.8, -0.8))
+        painter.setPen(QPen(with_alpha(rim_color.lighter(132), 225), 1.0))
+        painter.drawEllipse(rect.adjusted(1.9, 1.9, -1.9, -1.9))
+    else:
+        painter.setPen(QPen(QColor(255, 255, 255, 60), 1.2))
+        painter.drawEllipse(rect.adjusted(0.6, 0.6, -0.6, -0.6))
 
 
 def _fallback_color(msg: DanmakuMessage) -> QColor:
