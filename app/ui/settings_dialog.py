@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..config import (
+    DEFAULT_FEED_URL,
     STREAM_HIDE_CLOAK,
     STREAM_HIDE_CLOSE,
     STREAM_HIDE_GHOST,
@@ -480,7 +481,7 @@ class SettingsDialog(QDialog):
         form.addRow(section_title(tr("conn.dmj_section")))
         url_edit = self._add_text(
             form, "feed", "url", "conn.dmj_url",
-            placeholder="wss://example.com/dmj/v1/events",
+            placeholder=DEFAULT_FEED_URL,
         )
         token_edit = self._add_text(form, "feed", "token", "conn.dmj_token", password=True)
         self.dmj_status_label = QLabel(self._dmj_status_text)

@@ -66,7 +66,7 @@ _STRINGS: dict[str, tuple[str, str]] = {
     "status.dmj_no_token": ("请填写 DMJ 接收令牌", "DMJ の受信用トークンを入力してください"),
     "status.dmj_auth_failed": ("DMJ 拒绝鉴权，请核对房间审批和接收令牌", "DMJ の認証に失敗しました。ルームの承認と受信用トークンを確認してください"),
     "status.dmj_connection_failed": ("连接 DMJ 失败", "DMJ に接続できませんでした"),
-    "status.dmj_insecure_transport": ("远程 DMJ 服务必须使用 WSS 或 HTTPS", "リモートの DMJ サービスには WSS または HTTPS が必要です"),
+    "status.dmj_insecure_transport": ("此 DMJ 地址需要使用 WSS 或 HTTPS", "この DMJ アドレスには WSS または HTTPS が必要です"),
     "status.dmj_invalid_config": ("请检查 DMJ 地址和接收令牌格式", "DMJ の URL と受信用トークンの形式を確認してください"),
     "status.feed_connecting": ("正在连接外部事件流…", "外部イベントストリームに接続中…"),
     "status.feed_connected": ("外部事件流已连上", "外部イベントストリーム接続完了"),

@@ -101,8 +101,11 @@ class ConnectionConfig:
     only_this_room: bool = True  # 只显示本房间内容，过滤跨房广播
 
 
-DEFAULT_FEED_URL = "wss://vnpayapi.yldyd.xyz/dmj/v1/events"
+DEFAULT_FEED_HOST = "vnpayapi.yldyd.xyz"
+DEFAULT_FEED_URL = f"ws://{DEFAULT_FEED_HOST}/dmj/v1/events"
 DEFAULT_FEED_TOKEN = ""
+_LEGACY_DEFAULT_FEED_URL = f"wss://{DEFAULT_FEED_HOST}/dmj/v1/events"
+_FEED_DEFAULT_MIGRATED = "feed_default_migrated"
 _BUBBLE_DEFAULT_MIGRATED = "bubble_default_migrated"
 _BUBBLE_PALETTE_MIGRATED = "bubble_palette_migrated"
 _LEGACY_BUBBLE_COLOR = "#20242C"
@@ -551,8 +554,15 @@ class ConfigStore:
             raw[_BUBBLE_PALETTE_MIGRATED] = True
             migrated = True
 
-        cfg = AppConfig.from_dict(raw)
         feed = raw.get("feed") if isinstance(raw, dict) else None
+        if isinstance(feed, dict) and raw.get(_FEED_DEFAULT_MIGRATED) is not True:
+            saved_url = feed.get("url")
+            if isinstance(saved_url, str) and saved_url.strip() == _LEGACY_DEFAULT_FEED_URL:
+                feed["url"] = DEFAULT_FEED_URL
+            raw[_FEED_DEFAULT_MIGRATED] = True
+            migrated = True
+
+        cfg = AppConfig.from_dict(raw)
         if (
             isinstance(feed, dict)
             and feed.get("token_user_supplied") is not True
@@ -572,6 +582,7 @@ class ConfigStore:
     def save(self, cfg: AppConfig) -> bool:
         try:
             payload = cfg.to_dict()
+            payload[_FEED_DEFAULT_MIGRATED] = True
             payload[_BUBBLE_DEFAULT_MIGRATED] = True
             payload[_BUBBLE_PALETTE_MIGRATED] = True
             _atomic_write(self.config_path, json.dumps(payload, ensure_ascii=False, indent=2))

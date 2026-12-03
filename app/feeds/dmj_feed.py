@@ -16,6 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import aiohttp
 
+from ..config import DEFAULT_FEED_HOST
 from ..models import (
     KIND_DANMAKU,
     KIND_ENTER,
@@ -103,7 +104,8 @@ def dmj_endpoint(url: str, token: str) -> tuple[str, str]:
     value = (url or "").strip()
     if not value:
         raise DmjFeedError("请填写 DMJ 服务地址", "configuration")
-    if "://" not in value:
+    has_scheme = "://" in value
+    if not has_scheme:
         value = "wss://" + value
     try:
         parts = urlsplit(value)
@@ -124,16 +126,17 @@ def dmj_endpoint(url: str, token: str) -> tuple[str, str]:
             raise ValueError
     except ValueError:
         raise DmjFeedError("请填写 DMJ 服务根地址或 /dmj/v1/events 地址", "configuration") from None
-    if parts.scheme in ("ws", "http") and not _is_loopback(host):
+    if parts.scheme in ("ws", "http") and host != DEFAULT_FEED_HOST and not _is_loopback(host):
         raise DmjFeedError(
-            "远程 DMJ 服务必须使用 WSS 或 HTTPS", "configuration", probe_code="insecure_transport"
+            "此 DMJ 地址需要使用 WSS 或 HTTPS", "configuration", probe_code="insecure_transport"
         )
     token = (token or "").strip()
     if not token:
         raise DmjFeedError("请填写房间绑定后发放的 DMJ 接收令牌", "configuration", probe_code="missing_token")
     if not _TOKEN.fullmatch(token):
         raise DmjFeedError("DMJ 接收令牌格式不正确", "configuration")
-    scheme = "wss" if parts.scheme in ("wss", "https") else "ws"
+    use_plain_ws = parts.scheme in ("ws", "http") or (not has_scheme and host == DEFAULT_FEED_HOST)
+    scheme = "ws" if use_plain_ws else "wss"
     return urlunsplit((scheme, parts.netloc, EVENTS_PATH, "", "")), token
 
 
