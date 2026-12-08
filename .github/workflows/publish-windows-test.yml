@@ -1,0 +1,89 @@
+name: Publish Windows pre-release
+
+on:
+  workflow_run:
+    workflows: ["Windows test build"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Windows test build run on main
+        required: true
+        type: string
+
+concurrency:
+  group: windows-test-release-${{ github.event.workflow_run.id || inputs.run_id }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: ${{ github.event.workflow_run.id || inputs.run_id }}
+    steps:
+      - name: Verify the build and its original ZIP on this runner
+        id: bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          api="repos/$GH_REPO/actions"
+          workflow=$(gh api "$api/workflows/windows-test-build.yml" --jq .id)
+          run=$(gh api "$api/runs/$BUILD_RUN")
+          sha=$(jq -er --arg repo "$GH_REPO" --argjson workflow "$workflow" '
+            select(.workflow_id == $workflow and .event == "workflow_dispatch"
+              and .head_repository.full_name == $repo and .head_branch == "main"
+              and .conclusion == "success") | .head_sha' <<< "$run")
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          artifact=$(gh api "$api/runs/$BUILD_RUN/artifacts" |
+            jq -ce '[.artifacts[] | select(.expired == false)] | select(length == 1) | .[0]')
+          name=$(jq -er .name <<< "$artifact")
+          [[ "$name" =~ ^MilkyDanmaku-([0-9]+\.[0-9]+\.[0-9]+)-windows-x64-test-(${sha:0:7})$ ]]
+          tag="v${BASH_REMATCH[1]}-test-${BASH_REMATCH[2]}"
+          digest=$(jq -er .digest <<< "$artifact")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          id=$(jq -er .id <<< "$artifact")
+          gh api "$api/artifacts/$id/zip" > "$name.zip"
+          printf '%s  %s\n' "${digest#sha256:}" "$name.zip" | sha256sum --check
+          printf 'sha=%s\ntag=%s\nfile=%s.zip\ndigest=%s\n' "$sha" "$tag" "$name" "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the verified ZIP and publish the pre-release
+        shell: bash
+        env:
+          SHA: ${{ steps.bundle.outputs.sha }}
+          TAG: ${{ steps.bundle.outputs.tag }}
+          ZIP: ${{ steps.bundle.outputs.file }}
+          DIGEST: ${{ steps.bundle.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --prerelease --target "$SHA" \
+              --title "MilkyDanmaku Windows x64 测试版 (${SHA:0:7})" \
+              --notes "Windows x64 便携测试包。解压完整 ZIP 后运行 MilkyDanmaku.exe。[Windows 构建与双窗验证](https://github.com/$GH_REPO/actions/runs/$BUILD_RUN)"
+          fi
+          release=$(gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets)
+          jq -e --arg sha "$SHA" '.isPrerelease and .targetCommitish == $sha' <<< "$release" >/dev/null
+          if ! jq -e --arg file "$ZIP" '.assets[] | select(.name == $file)' <<< "$release" >/dev/null; then
+            jq -e .isDraft <<< "$release" >/dev/null
+            gh release upload "$TAG" "$ZIP"
+          fi
+          gh release view "$TAG" --json assets | jq -e --arg file "$ZIP" --arg digest "$DIGEST" \
+            '.assets[] | select(.name == $file and .state == "uploaded" and .digest == $digest)' >/dev/null
+          if jq -e .isDraft <<< "$release" >/dev/null; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          fi
+          gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
