@@ -75,7 +75,8 @@ window.MilkyDMJ.subscribe({
 - 客户端先应用本地屏蔽和长度限制，再按同场弹幕序号向两个窗口分发。页面应按分发顺序追加，遇到已有的 `key` 时原位更新。按 `serverTime` 二次排序可能打乱回补后的弹幕。
 - `message.displayTranslation` 是当前窗口的译文。分窗开启时主播窗取日语、OBS 取中文，目标语言缺失时保留原文。关闭分窗后两窗共用主译文。
 - 主播窗可调用 `MilkyPin.set(message.key)` 置顶一条弹幕，调用 `MilkyPin.set(null)` 取消。两个窗口通过 `MilkyPin.get()` 读取当前置顶，通过 `dmj-pin` 事件的 `detail` 接收更新。清屏或换场次会同时取消置顶。
-- 倒计时用 `message.displayEndsAt - Date.now()` 计算。礼物或上舰的短时公告使用 `message.noticeEndsAt`。这两个时间均以本机 Unix 毫秒计，重放时沿用原截止时间。
+- 有截止时间的 SC 用 `message.displayEndsAt - Date.now()` 计算剩余毫秒。缺少截止时间时省略倒计时，继续响应撤回及宿主的移除通知。
+- 四套内置预设共用 `MilkyMessageSections.mount(list, renderCard)`。它在消息列表上方创建固定区。OBS 中多条 SC 每 6 秒轮换，最近一条礼物或上舰共用一个位置，展示到 `message.noticeEndsAt`（首次接收后 5 秒）。两种截止时间都采用本机 Unix 毫秒，重播时沿用。导入的页面可在订阅前挂载这个组件，在 `upsert` 中用 `sections.isNotice(message)` 跳过已有独立公告的卡片，对列表卡片调用 `sections.decorate(message, node)` 以支持双窗置顶。这里的 `sections` 为 `mount` 返回值，`renderCard(message, quiet)` 应返回新建的卡片节点。
 
 ## 共享外观设置
 
