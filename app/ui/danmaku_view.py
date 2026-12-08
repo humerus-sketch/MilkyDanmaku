@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import chain
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QTimer, QVariantAnimation, Qt
@@ -13,6 +13,8 @@ from PySide6.QtWidgets import QWidget
 
 from ..config import AppConfig
 from ..models import KIND_DANMAKU, KIND_SUPER_CHAT, DanmakuMessage
+from .message_sections import MessageSection, Notice, layout_sections, paint_section
+from .stream_hud import paint_stream_hud
 from .avatar import AvatarLoader
 from .badge import draw_guard_fx
 from .renderer import (
@@ -44,6 +46,8 @@ MAX_RETAINED_BACKFILL = 24
 MAX_REPAINT_ON_ASSET = 4
 MAX_TIMER_INTERVAL_MS = 2_147_483_647
 MIN_LAYOUT_WIDTH = 120.0
+GIFT_NOTICE_SECONDS = 5.0
+SC_ROTATION_SECONDS = 6.0
 
 
 def _sc_expired(msg: DanmakuMessage, now: float) -> bool:
@@ -74,12 +78,20 @@ class DanmakuView(QWidget):
         self._emotes = emote_loader
         self._items: list[VisualItem] = []
         self._by_id: dict[str, VisualItem] = {}
+        self._pinned: DanmakuMessage | None = None
+        self._stream_scs: dict[str, Notice] = {}
+        self._sc_focus = ""
+        self._sc_rotate_at = 0.0
+        self._section_layouts: dict[str, tuple[tuple, list[MessageSection], float]] = {}
+        self._gift_notice: Notice | None = None
+        self._gift_until = 0.0
         self._pending: list[DanmakuMessage] = []
         self._pending_backfill: dict[tuple[str, int], DanmakuMessage] = {}
         self._backfilled_ids: set[str] = set()
         self._asset_refresh_ids: set[str] = set()
         self._dropped = 0
         self._shift = 0.0
+        self._shift_from_special = False
         self._top_inset = 0
         self._solid_bg: QColor | None = None
         # 预览缩放：只影响绘制与离屏渲染的清晰度，逻辑尺寸（换行宽度）保持不变。
@@ -155,48 +167,108 @@ class DanmakuView(QWidget):
     def zoom(self) -> float:
         return self._zoom
 
-    def translation_entries(self, target: str = "main") -> list[tuple]:
-        """指定窗口当前视野内的译文行：[(TransLayout, x, y, alpha)]。
+    def _sections(self, target: str, now: float) -> tuple[list[MessageSection], float]:
+        inset = float(self._top_inset) if target == "main" else 0.0
+        messages = [(Notice(self._pinned, 0.0), 0)] if self._pinned is not None else []
+        if target == "stream":
+            focus = self._stream_scs.get(self._sc_focus)
+            if focus is not None and not _sc_expired(focus.message, now):
+                messages.append((focus, len(self._stream_scs) - 1))
+            if self._gift_notice is not None and now < self._gift_until:
+                messages.append((self._gift_notice, 0))
+        width, height = self._logical_width(), self.height() / self._zoom
+        # 倒计时和动效重绘时复用换行尺寸。每个输出只保留当前屏的一份布局。
+        key = (
+            width, height, inset, tuple((id(notice.message), others) for notice, others in messages),
+        )
+        cached = self._section_layouts.get(target)
+        if cached is not None and cached[0] == key:
+            return cached[1], cached[2]
+        sections = layout_sections(messages, width, height, inset, self._cfg, target)
+        bottom = sections[-1].rect.bottom() + 4.0 if sections else inset
+        self._section_layouts[target] = key, sections, bottom
+        return sections, bottom
 
-        坐标是控件本地像素，算法与 paint_content 一致。现在窗口都直接画整张
-        位图，这个接口留给检查脚本 / 需要单独标注译文的场景。
-        """
-        if not self._items:
-            return []
-        ap = self._cfg.appearance
-        zoom = self._zoom
-        view_width = self._logical_width()
-        view_height = self.height() / zoom
-        horizontal_margin = self._horizontal_margin(view_width)
-        inset = float(self._top_inset)
-        cursor = view_height - float(ap.content_margin) + (0.0 if target == "stream" else self._scroll)
-        fade = min(90.0, max(26.0, view_height * 0.16))
-        right_align = ap.align_right
-        split = self._split_trans()
-        now = time.monotonic()
-        entries: list[tuple] = []
+    def _flow_items(self, target: str) -> Iterator[VisualItem]:
         for item in reversed(self._items):
+            if self._pinned is not None and item.msg.msg_id == self._pinned.msg_id:
+                continue
+            if target == "stream" and item.msg.is_special():
+                continue
+            yield item
+
+    def _flow_geometry(self, target: str, inset: float, now: float) -> Iterator[tuple[VisualItem, QRectF, float]]:
+        ap = self._cfg.appearance
+        width = self._logical_width()
+        height = self.height() / self._zoom
+        margin = self._horizontal_margin(width)
+        cursor = height - float(ap.content_margin) + (self._scroll if target == "main" else 0.0)
+        fade = min(90.0, max(26.0, height * 0.16))
+        split = self._split_trans()
+        shift = 0.0 if target == "stream" and self._shift_from_special else self._shift
+        for item in self._flow_items(target):
             if _sc_expired(item.msg, now):
                 continue
             _, item_w, item_h, _ = item.variant(target, split)
-            top = cursor - item_h + self._shift
-            if top < view_height + 40 and top + item_h > inset - 40:
+            top = cursor - item_h + shift
+            if top < height and top + item_h > inset:
                 alpha = 1.0
                 if ap.fade_top and top < inset:
-                    ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
+                    ratio = max(0.0, min(1.0, (top + item_h - inset) / min(fade, max(1.0, item_h))))
                     alpha = ratio * ratio * (3.0 - 2.0 * ratio)
                 age = now - item.born
                 if age < FADE_IN_SECONDS and not item.msg.is_special():
                     ratio = max(0.0, age / FADE_IN_SECONDS)
                     ease = ratio * ratio * (3.0 - 2.0 * ratio)
                     alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
-                layout = item.translation_layout(target, split)
-                if alpha > 0.01 and layout is not None:
-                    x = view_width - horizontal_margin - item_w if right_align else horizontal_margin
-                    entries.append((layout, x * zoom, top * zoom, alpha))
+                if alpha > 0.01:
+                    x = width - margin - item_w if ap.align_right else margin
+                    yield item, QRectF(x, top, item_w, item_h), alpha
             cursor -= item_h + ap.item_spacing
-            if cursor < -200:
+            if cursor + shift <= inset:
                 break
+
+    def pinnable_message_at(self, pos) -> DanmakuMessage | None:
+        point = QPointF(pos) / self._zoom
+        if not self.rect().contains(QPointF(pos).toPoint()):
+            return None
+        now = time.monotonic()
+        sections, inset = self._sections("main", now)
+        if sections and sections[0].rect.contains(point):
+            return self._pinned
+        if point.y() < inset:
+            return None
+        for item, rect, _ in self._flow_geometry("main", inset, now):
+            if rect.contains(point):
+                return item.msg if item.msg.kind == KIND_DANMAKU else None
+        return None
+
+    def pinned_message(self) -> DanmakuMessage | None:
+        return self._pinned
+
+    def pin_message(self, msg: DanmakuMessage) -> None:
+        current = self._by_id.get(msg.msg_id)
+        if current is None or current.msg.kind != KIND_DANMAKU or current.msg.instance_id != msg.instance_id:
+            return
+        self._pinned = current.msg
+        self._scroll = min(self._scroll, self._max_scroll())
+        self._request_repaint()
+
+    def unpin_message(self) -> None:
+        self._pinned = None
+        self._scroll = min(self._scroll, self._max_scroll())
+        self._request_repaint()
+
+    def translation_entries(self, target: str = "main") -> list[tuple]:
+        """普通列表当前可见的译文位图坐标，和绘制、右键命中使用同一套坐标。"""
+        now = time.monotonic()
+        _, inset = self._sections(target, now)
+        zoom = self._zoom
+        entries = []
+        for item, rect, alpha in self._flow_geometry(target, inset, now):
+            layout = item.translation_layout(target, self._split_trans())
+            if layout is not None:
+                entries.append((layout, rect.x() * zoom, rect.y() * zoom, alpha))
         return entries
 
     def set_solid_background(self, color: QColor | None) -> None:
@@ -226,6 +298,12 @@ class DanmakuView(QWidget):
         return int(self._top_inset)
 
     def clear(self) -> None:
+        self._pinned = self._gift_notice = None
+        self._gift_until = 0.0
+        self._stream_scs.clear()
+        self._section_layouts.clear()
+        self._sc_focus = ""
+        self._sc_rotate_at = 0.0
         self._items.clear()
         self._by_id.clear()
         self._pending.clear()
@@ -257,36 +335,74 @@ class DanmakuView(QWidget):
     def _expire_super_chats(self) -> None:
         now = time.monotonic()
         self._remove_sc_items(lambda msg: _sc_expired(msg, now))
+        if self._gift_notice is not None and self._gift_until <= now:
+            self._gift_notice = None
+            self._request_repaint()
         if self._sc_repaint_at and self._sc_repaint_at <= now:
             self._sc_repaint_at = 0.0
             self._request_repaint()
         self._sync_sc_expiry()
 
     def _sync_sc_expiry(self) -> None:
-        messages = chain(self._pending, (item.msg for item in self._items))
-        deadline = min(
-            (msg.sc_deadline for msg in messages if msg.sc_deadline is not None),
-            default=None,
-        )
-        if deadline is None:
+        now = time.monotonic()
+        self._sync_sc_rotation(now)
+        messages = chain(self._pending, (item.msg for item in self._items),
+                         (notice.message for notice in self._stream_scs.values()))
+        deadlines = [msg.sc_deadline for msg in messages if msg.sc_deadline is not None]
+        if self._gift_notice is not None:
+            deadlines.append(self._gift_until)
+        if self._sc_rotate_at:
+            deadlines.append(self._sc_rotate_at)
+        if not deadlines:
             self._sc_expiry_timer.stop()
             self._sc_repaint_at = 0.0
             return
-        now = time.monotonic()
-        if self._is_displayed() and any(item.sc_countdown is not None for item in self._items):
+        focus = self._stream_scs.get(self._sc_focus)
+        show_countdown = self._is_displayed() and (
+            (self._shows_stream() and focus is not None and focus.message.sc_deadline is not None)
+            or any(item.sc_countdown is not None for item in self._items)
+        )
+        if show_countdown:
             if not self._sc_repaint_at:
                 self._sc_repaint_at = now + 1.0
-            deadline = min(deadline, self._sc_repaint_at)
+            deadlines.append(self._sc_repaint_at)
         else:
             self._sc_repaint_at = 0.0
-        delay_ms = min(MAX_TIMER_INTERVAL_MS, (deadline - now) * 1000)
+        delay_ms = min(MAX_TIMER_INTERVAL_MS, (min(deadlines) - now) * 1000)
         self._sc_expiry_timer.start(max(1, math.ceil(delay_ms)))
+
+    def _sync_sc_rotation(self, now: float) -> None:
+        if self._sc_focus not in self._stream_scs:
+            self._sc_focus = next(iter(self._stream_scs), "")
+            self._sc_rotate_at = 0.0
+        if len(self._stream_scs) < 2 or not self._shows_stream():
+            self._sc_rotate_at = 0.0
+        elif not self._sc_rotate_at:
+            self._sc_rotate_at = now + SC_ROTATION_SECONDS
+        elif now >= self._sc_rotate_at:
+            ids = list(self._stream_scs)
+            self._sc_focus = ids[(ids.index(self._sc_focus) + 1) % len(ids)]
+            self._sc_rotate_at = now + SC_ROTATION_SECONDS
+            self._sync_fx()
+            self._request_repaint()
 
     def _remove_sc_items(self, should_remove: Callable[[DanmakuMessage], bool]) -> None:
         self._pending = [msg for msg in self._pending if not should_remove(msg)]
         if not self._pending and not (self._pending_backfill or self._asset_refresh_ids):
             self._drain_timer.stop()
 
+        removed = [key for key, notice in self._stream_scs.items() if should_remove(notice.message)]
+        if self._sc_focus in removed:
+            ids = list(self._stream_scs)
+            next_index = ids.index(self._sc_focus) + 1
+            removed_ids = set(removed)
+            self._sc_focus = next((key for key in ids[next_index:] + ids[:next_index] if key not in removed_ids), "")
+            self._sc_rotate_at = 0.0
+        for key in removed:
+            del self._stream_scs[key]
+        if removed:
+            self._sync_fx()
+            self._request_repaint()
         kept = [item for item in self._items if not should_remove(item.msg)]
         if len(kept) == len(self._items):
             return
@@ -321,13 +437,15 @@ class DanmakuView(QWidget):
 
     def content_height_for(self, target: str) -> float:
         """按目标窗口实际显示的译文版式计算内容高度。"""
-        if not self._items:
-            return 0.0
         ap = self._cfg.appearance
         split = self._split_trans()
-        total = sum(item.variant(target, split)[2] for item in self._items)
-        total += float(ap.item_spacing) * (len(self._items) - 1)
-        return total + float(ap.content_margin) * 2
+        items = list(self._flow_items(target))
+        total = sum(item.variant(target, split)[2] for item in items)
+        total += float(ap.item_spacing) * max(0, len(items) - 1)
+        sections, bottom = self._sections(target, time.monotonic())
+        if sections:
+            total += bottom - (self._top_inset if target == "main" else 0.0)
+        return total + float(ap.content_margin) * 2 if items or sections else 0.0
 
     @property
     def history_scroll(self) -> float:
@@ -336,12 +454,13 @@ class DanmakuView(QWidget):
 
     def _max_scroll(self) -> float:
         """最多能往回翻多少：翻到最旧一条的顶部为止。"""
-        if not self._items:
-            return 0.0
         spacing = float(self._cfg.appearance.item_spacing)
-        total = sum(self._main_height(item) for item in self._items)
-        total += spacing * max(0, len(self._items) - 1)
-        total += float(self._cfg.appearance.content_margin) + float(self._top_inset)
+        items = list(self._flow_items("main"))
+        if not items:
+            return 0.0
+        _, inset = self._sections("main", time.monotonic())
+        total = sum(self._main_height(item) for item in items) + spacing * (len(items) - 1)
+        total += float(self._cfg.appearance.content_margin) + inset
         return max(0.0, total - self.height() / self._zoom)
 
     def scroll_history(self, steps: float) -> bool:
@@ -434,6 +553,7 @@ class DanmakuView(QWidget):
                 changed = True
                 if appended and not first_height:
                     first_height = self._main_height(item)
+                    self._shift_from_special = item.msg.is_special()
         remaining = BATCH_PER_FRAME - len(batch)
         if can_refresh_assets and remaining:
             asset_budget = 1 if can_render_backfill else remaining
@@ -449,7 +569,7 @@ class DanmakuView(QWidget):
             return
 
         self._trim()
-        if any(msg.sc_deadline is not None for msg in batch):
+        if any(msg.is_special() for msg in batch):
             self._sync_sc_expiry()
         self._restore_scroll_anchor(anchor)
         if (
@@ -484,7 +604,17 @@ class DanmakuView(QWidget):
         item = self._render(msg)
         if item is None:
             return None, False
+        if self._pinned is not None and (msg.msg_id == self._pinned.msg_id or
+                                         (key is not None and key == _chat_key(self._pinned))):
+            self._pinned = msg
         if old is None:
+            if msg.kind == KIND_SUPER_CHAT:
+                if msg.msg_id in self._stream_scs:
+                    return None, False
+                self._stream_scs[msg.msg_id] = Notice(msg, item.born)
+            elif msg.is_special():
+                self._gift_notice = Notice(msg, item.born)
+                self._gift_until = item.born + GIFT_NOTICE_SECONDS
             return item, self._insert_ordered(item)
 
         # 同一序号先由历史补回时，用实时版本原地更新，保留它已经完成的淡入。
@@ -544,7 +674,7 @@ class DanmakuView(QWidget):
             return None
         remaining = self._scroll
         spacing = float(self._cfg.appearance.item_spacing)
-        for item in reversed(self._items):
+        for item in self._flow_items("main"):
             height = self._main_height(item) + spacing
             if remaining < height:
                 return item.msg.msg_id, remaining
@@ -555,7 +685,7 @@ class DanmakuView(QWidget):
         if anchor is not None:
             msg_id, offset = anchor
             spacing = float(self._cfg.appearance.item_spacing)
-            for item in reversed(self._items):
+            for item in self._flow_items("main"):
                 if item.msg.msg_id == msg_id:
                     self._scroll = offset
                     break
@@ -573,10 +703,17 @@ class DanmakuView(QWidget):
     def update_translation(
         self, msg_id: str, text: str, failed: bool = False, lang: str = ""
     ) -> None:
+        self._section_layouts.clear()
         item = self._by_id.get(msg_id)
         if item is None:
             # 译文可能比渲染更快回来：直接改队列里的对象，渲染时会带上最新译文
             pending = self._find_pending(msg_id)
+            if self._pinned is not None and self._pinned.msg_id == msg_id:
+                pending = self._pinned
+                self._request_repaint()
+            elif msg_id in self._stream_scs:
+                pending = self._stream_scs[msg_id].message
+                self._request_repaint()
             if pending is None:
                 return
             if failed:
@@ -666,71 +803,49 @@ class DanmakuView(QWidget):
         坐标以本控件为准，所以调用方的画布尺寸必须和控件一致。
         这里不负责 end()，也不铺底色。
         """
-        if not self._items:
+        now = time.monotonic()
+        sections, inset = self._sections(target, now)
+        if not sections and not any(self._flow_items(target)):
             return
         ap = self._cfg.appearance
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         split = self._split_trans()
-
-        # 在逻辑坐标中绘制，预览可固定宽度以匹配推流窗。
         zoom = self._zoom
         if zoom != 1.0:
             painter.scale(zoom, zoom)
         view_width = self._logical_width()
         view_height = self.height() / zoom
+        if target == "stream":
+            paint_stream_hud(painter, view_width, view_height,
+                             chat_top=inset if sections else 0.0, key_color=ap.stream_bg)
+        for section in sections:
+            msg = section.notice.message
+            emote = None
+            if self._emotes is not None and ap.show_emotes and msg.emoji_img_url:
+                emote = self._emotes.get(msg.emoji_img_url)
+            paint_section(painter, section, self._cfg, target, now, emote)
 
-        horizontal_margin = self._horizontal_margin(view_width)
-        inset = float(self._top_inset)
-        # 回翻时整摞内容往下推，最旧的那条就从上方进入视野
-        cursor = view_height - float(ap.content_margin) + (0.0 if target == "stream" else self._scroll)
-        # 顶部淡出区略放宽，弹幕是「慢慢化开」而不是走到边上被切掉
-        fade = min(90.0, max(26.0, view_height * 0.16))
-        right_align = ap.align_right
-        now = time.monotonic()
-        phase = self._fx_phase
         visible_rect = QRectF(0.0, inset, view_width, max(0.0, view_height - inset))
         paid_effects: dict[str, tuple[VisualItem, QRectF, float, float, float | None]] = {}
         if inset:
             painter.setClipRect(visible_rect, Qt.IntersectClip)
-
-        for item in reversed(self._items):
-            if _sc_expired(item.msg, now):
-                continue
-            pixmap, item_w, item_h, fx_rect = item.variant(target, split)
-            top = cursor - item_h + self._shift
-            if top < view_height + 40 and top + item_h > inset - 40:
-                alpha = 1.0
-                if ap.fade_top and top < inset:
-                    ratio = max(0.0, min(1.0, (top - inset + fade) / fade))
-                    alpha = ratio * ratio * (3.0 - 2.0 * ratio)  # smoothstep：两端都平缓
-                age = now - item.born
-                if age < FADE_IN_SECONDS and not item.msg.is_special():
-                    ratio = max(0.0, age / FADE_IN_SECONDS)
-                    ease = ratio * ratio * (3.0 - 2.0 * ratio)
-                    alpha *= FADE_IN_MIN_ALPHA + (1.0 - FADE_IN_MIN_ALPHA) * ease
-                if alpha > 0.01:
-                    painter.setOpacity(alpha)
-                    x = view_width - horizontal_margin - item_w if right_align else horizontal_margin
-                    painter.drawPixmap(QPointF(x, top), pixmap)
-                    if item.sc_countdown is not None:
-                        item.sc_countdown.draw(painter, x, top, item_w, now)
-                    if ap.paid_entry_effect and item.msg.is_special():
-                        duration = paid_effect_duration(item.msg)
-                        if 0.0 <= age < duration:
-                            lane = paid_effect_bounds(QRectF(x, top, item_w, item_h))
-                            if visible_rect.intersects(lane):
-                                gift_origin = x + item.gift_fx_x if item.gift_fx_x is not None else None
-                                # 从新到旧遍历，每类只保留最早仍在画面内的动效。
-                                paid_effects[item.msg.kind] = (
-                                    item, lane, age / duration, alpha, gift_origin,
-                                )
-                    if ap.guard_effect and fx_rect is not None:
-                        draw_guard_fx(
-                            painter, fx_rect.translated(x, top), item.msg.guard_level, phase, age
-                        )
-            cursor -= item_h + ap.item_spacing
-            if cursor < -200:
-                break
+        for item, rect, alpha in self._flow_geometry(target, inset, now):
+            pixmap, item_w, _, fx_rect = item.variant(target, split)
+            x, top = rect.x(), rect.y()
+            painter.setOpacity(alpha)
+            painter.drawPixmap(rect.topLeft(), pixmap)
+            if item.sc_countdown is not None:
+                item.sc_countdown.draw(painter, x, top, item_w, now)
+            age = now - item.born
+            if ap.paid_entry_effect and item.msg.is_special():
+                duration = paid_effect_duration(item.msg)
+                if 0.0 <= age < duration:
+                    lane = paid_effect_bounds(rect)
+                    if visible_rect.intersects(lane):
+                        gift_origin = x + item.gift_fx_x if item.gift_fx_x is not None else None
+                        paid_effects[item.msg.kind] = (item, lane, age / duration, alpha, gift_origin)
+            if ap.guard_effect and fx_rect is not None:
+                draw_guard_fx(painter, fx_rect.translated(x, top), item.msg.guard_level, self._fx_phase, age)
 
         if paid_effects:
             painter.save()
@@ -773,6 +888,9 @@ class DanmakuView(QWidget):
 
     def _is_displayed(self) -> bool:
         return self._main_visible or self._stream_visible
+
+    def _shows_stream(self) -> bool:
+        return self._stream_visible or (self._main_visible and getattr(self, "target", "main") == "stream")
 
     def _sync_window_visibility(self) -> None:
         self._sync_fade()
@@ -904,11 +1022,18 @@ class DanmakuView(QWidget):
         """窗口可见且仍有动画需要绘制时运行定时器。"""
         ap = self._cfg.appearance
         now = time.monotonic()
-        want = self._is_displayed() and any(
+        flow_fx = any(
             (ap.guard_effect and item.fx_rect is not None)
             or (ap.paid_entry_effect and now - item.born < paid_effect_duration(item.msg))
             for item in self._items
+            if self._main_visible or not item.msg.is_special()
         )
+        notices = (self._stream_scs.get(self._sc_focus), self._gift_notice)
+        section_fx = self._shows_stream() and ap.paid_entry_effect and any(
+            notice is not None and now - notice.born < paid_effect_duration(notice.message)
+            for notice in notices
+        )
+        want = self._is_displayed() and (flow_fx or section_fx)
         if want and not self._fx_timer.isActive():
             self._fx_timer.start()
         elif not want and self._fx_timer.isActive():
@@ -964,6 +1089,11 @@ class DanmakuView(QWidget):
 
         self._items = list(reversed(kept))
         self._by_id = {item.msg.msg_id: item for item in kept}
+        # 有到期时刻的 SC 独立于主窗条目上限，无时限的旧消息沿用原有条数上限。
+        self._stream_scs = {
+            key: notice for key, notice in self._stream_scs.items()
+            if notice.message.sc_deadline is not None or key in self._by_id
+        }
         self._backfilled_ids.intersection_update(self._by_id)
         self._asset_refresh_ids.intersection_update(self._by_id)
 
@@ -973,7 +1103,10 @@ class DanmakuView(QWidget):
         self._rerender_all()
 
     def _rerender_all(self) -> None:
+        self._section_layouts.clear()
         if not self._items:
+            if self._pinned is not None or self._stream_scs or self._gift_notice is not None:
+                self._request_repaint()
             return
         rebuilt: list[VisualItem] = []
         for item in self._items:
@@ -999,6 +1132,8 @@ class DanmakuView(QWidget):
         if pixmap.isNull():
             return
         show_emotes = self._cfg.appearance.show_emotes
+        if show_emotes and self._pinned is not None and self._pinned.emoji_img_url == url:
+            self._request_repaint()
         direct_hits: list[int] = []
         inline_hits: list[int] = []
         for index, item in enumerate(self._items):

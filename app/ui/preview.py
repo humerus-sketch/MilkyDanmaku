@@ -550,6 +550,8 @@ class PreviewPane(QWidget):
 
     def _preview_cfg(self) -> AppConfig:
         cfg = self._cfg.clone()
+        # 关闭真实推流窗时，设置中的观众预览仍需要独立的推流气泡。
+        cfg.appearance.stream_window = True
         cfg.appearance.max_items = max(4, min(8, cfg.appearance.max_items))
         cfg.appearance.wheel_history = True  # 由外层滚动区展示超出视野的样例
         return cfg

@@ -1,22 +1,11 @@
-"""推流窗口：给 OBS 采集的观众端画面（底子与主窗同源，译文各看各的）。
+"""供 OBS 窗口采集的观众侧画面。
 
-为什么单独开一个窗口
---------------------
-主窗是透明分层窗口，OBS 的窗口采集抓不到它（只会得到黑屏），
-所以另开一个不透明窗口，用同一份排版重画一遍 —— 气泡、头像、名牌、原文
-和主播端完全一致，位置逐像素对齐。
+主播窗与推流窗共享消息、排版宽度和动画时钟。推流窗使用观众侧布局，
+在自己的逻辑画布内绘制互动分区、实时弹幕和 HUD 边角。启用译文分窗时，
+主播看日文译文，观众看中文译文。
 
-译文按语言分窗口
-----------------
-推流窗显示中文译文，主窗显示日文译文。对应译文缺失时使用仅有原文的紧凑版。
-关掉设置里的「译文分窗」就退回「两边完全一致」。
-
-为什么不真的做成透明
---------------------
-OBS 的「窗口采集」用 BitBlt 抓画面，抓不到 WA_TranslucentBackground 的
-分层窗口。所以这里固定铺不透明底色，OBS 里再用「色度键」把底色抠掉，
-弹幕就浮在直播画面上。底色可在设置里换成绿幕。
-同一件事也决定了它不能用 Qt.Tool：Tool 窗口不会出现在 OBS 的窗口列表里。
+窗口保持不透明，OBS 可以用色度键去除用户设置的底色。
+保留普通 Qt.Window 标识，使推流窗出现在 OBS 的窗口采集列表里。
 """
 
 from __future__ import annotations
@@ -103,6 +92,7 @@ class StreamWindow(QWidget):
         self._cfg = cfg
         color = QColor(str(cfg.appearance.stream_bg))
         self._bg = color if color.isValid() else QColor("#000000")
+        self._bg.setAlpha(255)  # 为 OBS 绘制完整、不透明的色度键底板。
         self.setWindowTitle(f"{tr('app.name')} · {tr('stream.name')}")
         # 排版坐标是按主窗视图算的，尺寸必须一致，否则译文会错位
         if self._view.width() > 0 and self.size() != self._view.size():
@@ -261,8 +251,7 @@ class StreamWindow(QWidget):
         painter = QPainter(self)
         try:
             painter.fillRect(self.rect(), self._bg)
-            # 画面本体直接借主窗视图画：同一份排版、同一套坐标。
-            # 开启译文分窗时，target="stream" 使用中文译文。
+            # 与设置里的 OBS 预览共用逻辑坐标和分区，观众侧没有主播工具栏。
             self._view.paint_content(painter, target="stream")
         finally:
             painter.end()

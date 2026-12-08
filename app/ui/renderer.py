@@ -187,6 +187,7 @@ class VisualItem:
         "bare_width",
         "bare_fx_rect",
         "_window_variants",
+        "_stream_panel",
         "sc_countdown",
         "gift_fx_x",
     )
@@ -217,6 +218,7 @@ class VisualItem:
         self.born = time.monotonic()
         self.trans_windows = tuple(trans_windows)
         self._window_variants = window_variants
+        self._stream_panel: tuple[bool, PaintedVariant] | None = None
         self.sc_countdown = sc_countdown
         self.gift_fx_x = gift_fx_x
         self.bare_pixmap = bare_pixmap if bare_pixmap is not None else pixmap
@@ -236,6 +238,8 @@ class VisualItem:
 
     def variant(self, target: str = "main", split: bool = True) -> ItemVariant:
         """按窗口取位图、宽、高和大航海特效的局部位置。"""
+        if target == "stream" and self._stream_panel is not None and self._stream_panel[0] == split:
+            return self._stream_panel[1][0]
         if split:
             if self._window_variants is not None:
                 entry = self._window_variants.get(target)
@@ -248,6 +252,8 @@ class VisualItem:
 
     def translation_layout(self, target: str = "main", split: bool = True) -> TransLayout | None:
         """取指定窗口实际显示的译文排版。"""
+        if target == "stream" and self._stream_panel is not None and self._stream_panel[0] == split:
+            return self._stream_panel[1][1]
         if split:
             if self._window_variants is not None:
                 entry = self._window_variants.get(target)
@@ -657,6 +663,7 @@ def render_item(
             )
     light_ink_edges = (*light_ink, None, 0.0)
     body_edges = (outline, body_outline_width, body_shadow, body_shadow_offset)
+    panel_edges = (None, 0.0, None, 0.0) if ap.bubble_opacity >= 70 else body_edges
     original_edges = light_ink_edges if body_uses_dark_ink else body_edges
     translated_edges = light_ink_edges if translation_uses_dark_ink else body_edges
     if soft_bubble:
@@ -674,7 +681,7 @@ def render_item(
         # 点阵字一旦被平滑就糊成灰边，像素感全无
         hints |= QPainter.TextAntialiasing
 
-    def _paint(trans_block: BodyBlock | None, *, placeholder: bool = False) -> PaintedVariant:
+    def _paint(trans_block: BodyBlock | None, *, placeholder: bool = False, stream_panel: bool = False) -> PaintedVariant:
         trans_w = trans_block.natural_width(body_width) if trans_block is not None else 0.0
         ink_shift = 0.0
         if (
@@ -733,14 +740,10 @@ def render_item(
                 bubble_rect = QRectF(bubble_left, bubble_top, bubble_width, bubble_height)
                 if soft_bubble:
                     header_right = bubble_rect.right() - box_pad_x
-                _draw_bubble(
-                    painter,
-                    bubble_rect,
-                    ap,
-                    msg,
-                    avatar_rect,
-                    fill_color=bubble_fill,
-                )
+                if stream_panel:
+                    _draw_stream_bubble(painter, bubble_rect, ap, msg)
+                else:
+                    _draw_bubble(painter, bubble_rect, ap, msg, avatar_rect, fill_color=bubble_fill)
             if header_height:
                 fx = _draw_header(
                     painter, msg, cfg,
@@ -750,11 +753,11 @@ def render_item(
                     name_block=name_block, badge=badge, badge_font=badge_font,
                     time_text=time_text, time_font=time_font, time_w=time_w,
                     level_w=level_w, medal_w=medal_w, badge_h=badge_h, badge_gap=badge_gap,
-                    outline=outline,
-                    outline_width=body_outline_width if soft_bubble else outline_width,
-                    shadow=body_shadow if soft_bubble else shadow,
-                    shadow_offset=body_shadow_offset if soft_bubble else shadow_offset,
-                    soft_bubble=soft_bubble, light_bubble=soft_bubble and light_bubble,
+                    outline=panel_edges[0] if stream_panel else outline,
+                    outline_width=panel_edges[1] if stream_panel else (body_outline_width if soft_bubble else outline_width),
+                    shadow=panel_edges[2] if stream_panel else (body_shadow if soft_bubble else shadow),
+                    shadow_offset=panel_edges[3] if stream_panel else (body_shadow_offset if soft_bubble else shadow_offset),
+                    soft_bubble=soft_bubble, light_bubble=soft_bubble and light_bubble and not stream_panel,
                     light_ink=light_ink,
                 )
             cy += header_space + bubble_lift_px + box_pad_y
@@ -770,8 +773,8 @@ def render_item(
                 painter,
                 body_x,
                 cy + (body_row_height - body_block.height) / 2.0,
-                body_color,
-                *original_edges,
+                qcolor(ap.text_color) if stream_panel else body_color,
+                *(panel_edges if stream_panel else original_edges),
             )
             cy += body_row_height
 
@@ -779,24 +782,23 @@ def render_item(
                 if soft_bubble and bubble_content_w >= 12.0:
                     line_x = min(body_x, trans_x)
                     line_y = cy + translation_gap / 2.0
-                    line_tint = QColor("#405A92" if light_bubble else "#C5D4E7")
+                    line_tint = QColor("#405A92" if light_bubble and not stream_panel else "#C5D4E7")
                     line_color = with_alpha(line_tint, round(ap.bubble_opacity * 0.72))
                     painter.setPen(QPen(line_color, 1.0))
                     painter.drawLine(
                         QPointF(line_x, line_y), QPointF(body_x + bubble_content_w, line_y)
                     )
                 cy += translation_gap
-                display_trans_color = (
-                    with_alpha(trans_color, 170 if px_colors is not None else 150)
-                    if placeholder else trans_color
-                )
+                display_trans_color = qcolor(ap.trans_color) if stream_panel else trans_color
+                if placeholder:
+                    display_trans_color = with_alpha(display_trans_color, 170 if px_colors is not None else 150)
                 trans = TransLayout(
                     trans_block,
                     trans_x,
                     cy,
                     trans_w,
                     display_trans_color,
-                    *translated_edges,
+                    *(panel_edges if stream_panel else translated_edges),
                 )
                 trans.draw(painter)
 
@@ -838,7 +840,7 @@ def render_item(
 
     (pixmap, width, height, fx_rect), trans_layout = primary
     bare_pixmap, bare_width, bare_height, bare_fx_rect = bare
-    return VisualItem(
+    item = VisualItem(
         msg,
         pixmap,
         height,
@@ -854,6 +856,44 @@ def render_item(
         sc_countdown=sc_countdown,
         gift_fx_x=text_x + gift_width / 2.0 if msg.kind == KIND_GIFT else None,
     )
+    if soft_bubble and ap.stream_window:
+        # 复用观众窗选中的译文和行宽，设置预览与直播采集使用同一张位图。
+        layout = item.translation_layout("stream", split)
+        panel = _paint(layout.block if layout else None, placeholder=pending, stream_panel=True)
+        item._stream_panel = (split, panel)
+    return item
+
+
+def _draw_stream_bubble(painter: QPainter, rect: QRectF, ap: AppearanceConfig, msg: DanmakuMessage) -> None:
+    """观众侧通信面板按消息宽度收口，周围留给 OBS 的色键底。"""
+    alpha = int(255 * max(0, min(100, ap.bubble_opacity)) / 100)
+    if not alpha:
+        return
+    base = _guard_bubble_color(ap, msg)
+    accent = QColor("#62D9E8") if base == AppearanceConfig.bubble_color else qcolor(base)
+    left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
+    cut = min(11.0, rect.height() / 4, rect.width() / 5)
+    plate = QPainterPath(QPointF(left + cut, top))
+    plate.lineTo(right, top)
+    plate.lineTo(right, bottom - cut)
+    plate.lineTo(right - cut, bottom)
+    plate.lineTo(left, bottom)
+    plate.lineTo(left, top + cut)
+    plate.closeSubpath()
+    metal = QLinearGradient(rect.topLeft(), rect.bottomRight())
+    metal.setColorAt(0, with_alpha(QColor("#1A364C"), alpha))
+    metal.setColorAt(1, with_alpha(QColor("#141C32"), alpha))
+    painter.save()
+    try:
+        painter.fillPath(plate, QBrush(metal))
+        painter.setPen(QPen(with_alpha(accent, round(alpha * 0.48)), 1.0))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(plate)
+        painter.setPen(QPen(with_alpha(accent, alpha), 2.0))
+        painter.drawLine(QPointF(left + 1, top + cut), QPointF(left + cut, top + 1))
+        painter.drawLine(QPointF(left + cut, top + 1), QPointF(left + 2 * cut, top + 1))
+    finally:
+        painter.restore()
 
 
 def _guard_bubble_color(ap, msg: DanmakuMessage) -> str:

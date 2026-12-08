@@ -537,9 +537,19 @@ class OverlayWindow(QWidget):
         if event.button() == Qt.LeftButton:
             self.settings_requested.emit()
 
-    def _build_menu(self) -> QMenu:
+    def _build_menu(self, message: DanmakuMessage | None = None) -> QMenu:
         """菜单单独建：动作各自连信号，选完不用再按对象比对。"""
         menu = QMenu(self)
+        pinned = self.view.pinned_message()
+        if message is not None and (pinned is None or pinned.msg_id != message.msg_id):
+            key = "menu.pin_message" if pinned is None else "menu.replace_pin"
+            act_pin = menu.addAction(tr(key))
+            act_pin.triggered.connect(lambda: self.view.pin_message(message))
+        if pinned is not None:
+            act_unpin = menu.addAction(tr("menu.unpin_message"))
+            act_unpin.triggered.connect(self.view.unpin_message)
+        if message is not None or pinned is not None:
+            menu.addSeparator()
         act_settings = menu.addAction(tr("tray.settings"))
         act_settings.triggered.connect(lambda: self.settings_requested.emit())
         act_edit = menu.addAction(
@@ -564,4 +574,9 @@ class OverlayWindow(QWidget):
         return menu
 
     def _show_menu(self, global_pos: QPoint) -> None:
-        self._build_menu().exec(global_pos)
+        message = self.view.pinnable_message_at(self.view.mapFromGlobal(global_pos))
+        menu = self._build_menu(message)
+        try:
+            menu.exec(global_pos)
+        finally:
+            menu.deleteLater()
