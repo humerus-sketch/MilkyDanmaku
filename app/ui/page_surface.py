@@ -181,7 +181,8 @@ class _Page(QWebEnginePage):
             self.fileSystemAccessRequested.connect(lambda request: request.reject())
 
     def acceptNavigationRequest(self, url, kind, is_main):  # noqa: N802
-        return is_main and url.matches(self.entry, QUrl.UrlFormattingOption.RemoveFragment)
+        # The entry has no fragment. An encoded %23 is part of the path, not an anchor.
+        return is_main and bytes(url.toEncoded()).partition(b"#")[0] == bytes(self.entry.toEncoded())
 
     def chooseFiles(self, mode, old_files, accepted_types):  # noqa: N802
         return []
