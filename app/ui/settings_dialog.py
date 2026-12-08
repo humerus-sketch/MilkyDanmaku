@@ -43,6 +43,7 @@ from ..config import (
     STREAM_HIDE_GHOST,
     AppConfig,
     ConfigStore,
+    ExternalFeedConfig,
     app_home,
     apply_preset,
     preset_payload,
@@ -141,6 +142,7 @@ class _NavAdapter:
 class SettingsDialog(QDialog):
     applied = Signal(object)  # AppConfig
     feed_applied = Signal(str, str)
+    binding_requested = Signal(str, str, str)  # DMJ URL, room id, identity code (empty to resume)
     feed_test_finished = Signal(int, bool, str, object)
     language_changed = Signal(str)
 
@@ -158,6 +160,10 @@ class SettingsDialog(QDialog):
         self._current_tab = 0
         self._profile_dirty = False
         self._dmj_status_text = ""
+        self._binding_state = ("idle", "", "")
+        self._binding_room_draft = self.cfg.feed.binding_room
+        self._feed_draft_edited = False
+        self._binding_room_edited = False
         self._active_feed = self._feed_draft()
         self._feed_probe_generation = 0
         self._feed_probe_pending = False
@@ -360,8 +366,12 @@ class SettingsDialog(QDialog):
     def _set(self, section_name: str, attr: str, value: Any) -> None:
         section = getattr(self.cfg, section_name)
         setattr(section, attr, value)
-        if section_name == "feed" and attr == "token":
-            self.cfg.feed.token_user_supplied = bool(value.strip())
+        if section_name == "feed" and attr in {"url", "token"}:
+            self._feed_draft_edited = True
+            self.cfg.feed.binding_room = ""
+            self._render_binding_status()
+            if attr == "token":
+                self.cfg.feed.token_user_supplied = bool(value.strip())
         self._on_changed()
 
     def _on_changed(self) -> None:
@@ -483,12 +493,47 @@ class SettingsDialog(QDialog):
             form, "feed", "url", "conn.dmj_url",
             placeholder=DEFAULT_FEED_URL,
         )
-        token_edit = self._add_text(form, "feed", "token", "conn.dmj_token", password=True)
+        self._dmj_url_edit = url_edit
         self.dmj_status_label = QLabel(self._dmj_status_text)
         self.dmj_status_label.setTextFormat(Qt.PlainText)
         self.dmj_status_label.setWordWrap(True)
         form.addRow(tr("conn.dmj_status"), self.dmj_status_label)
 
+        form.addRow(section_title(tr("binding.section")))
+        self.binding_room_edit = QLineEdit(self._binding_room_draft)
+        self.binding_room_edit.setMaxLength(19)
+        self.binding_room_edit.setPlaceholderText(tr("conn.room_id"))
+        self.binding_room_edit.textChanged.connect(self._binding_room_changed)
+        form.addRow(tr("conn.room_id"), self.binding_room_edit)
+        self.binding_anchor_edit = QLineEdit()
+        self.binding_anchor_edit.setMaxLength(255)
+        self.binding_anchor_edit.setEchoMode(QLineEdit.Password)
+        form.addRow(tr("binding.anchor"), self.binding_anchor_edit)
+        self.binding_transport_label = self._hint("")
+        form.addRow("", self.binding_transport_label)
+        binding_row = QHBoxLayout()
+        self.binding_apply_btn = QPushButton(tr("binding.submit"))
+        self.binding_apply_btn.setAutoDefault(False)
+        self.binding_apply_btn.clicked.connect(lambda: self._request_binding(True))
+        self.binding_resume_btn = QPushButton(tr("binding.resume"))
+        self.binding_resume_btn.setAutoDefault(False)
+        self.binding_resume_btn.clicked.connect(lambda: self._request_binding(False))
+        binding_row.addWidget(self.binding_apply_btn)
+        binding_row.addWidget(self.binding_resume_btn)
+        binding_row.addStretch(1)
+        form.addRow(binding_row)
+        self.binding_status_label = QLabel()
+        self.binding_status_label.setWordWrap(True)
+        self.binding_status_label.setTextFormat(Qt.PlainText)
+        self.binding_status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        form.addRow(tr("binding.status"), self.binding_status_label)
+        self._render_binding_status()
+        self._update_transport_hint()
+        url_edit.textChanged.connect(self._update_transport_hint)
+
+        form.addRow(section_title(tr("binding.manual")))
+        token_edit = self._add_text(form, "feed", "token", "conn.dmj_token", password=True)
+        self._dmj_token_edit = token_edit
         feed_row = QHBoxLayout()
         self.feed_test_btn = QPushButton(tr("conn.feed_test"))
         self.feed_test_btn.setAutoDefault(False)
@@ -835,6 +880,79 @@ class SettingsDialog(QDialog):
         except RuntimeError:
             return get_language()
 
+    def _binding_room_changed(self, value: str) -> None:
+        self._binding_room_draft = value.strip()
+        self._binding_room_edited = True
+        self._render_binding_status()
+
+    def _update_transport_hint(self) -> None:
+        url = self.cfg.feed.url.strip().lower()
+        key = "binding.plaintext" if url.startswith(("ws://", "http://")) else "binding.hint"
+        self.binding_transport_label.setText(tr(key))
+
+    def _request_binding(self, create: bool) -> None:
+        room = self._binding_room_draft
+        if not (room.isascii() and room.isdecimal() and not room.startswith("0")
+                and len(room) <= 19 and int(room) <= 9223372036854775807):
+            self.binding_status_label.setText(tr("binding.invalid_room"))
+            self.binding_room_edit.setFocus()
+            return
+        anchor = self.binding_anchor_edit.text().strip() if create else ""
+        if create and not (anchor and all("!" <= char <= "~" for char in anchor)):
+            self.binding_status_label.setText(tr("binding.invalid_anchor"))
+            self.binding_anchor_edit.setFocus()
+            return
+        if not self.cfg.feed.url.strip():
+            self.binding_status_label.setText(tr("binding.invalid_url"))
+            self._dmj_url_edit.setFocus()
+            return
+        self.binding_anchor_edit.clear()
+        self._feed_draft_edited = False
+        self._binding_room_edited = False
+        self.binding_requested.emit(self.cfg.feed.url.strip(), room, anchor)
+
+    def set_binding_status(self, state: str, room_id: str = "", application_id: str = "") -> None:
+        self._binding_state = state, room_id, application_id
+        self._render_binding_status()
+
+    def _render_binding_status(self) -> None:
+        state, room_id, application_id = self._binding_state
+        key = "binding." + state
+        text = tr(key)
+        if text == key:
+            text = tr("binding.error")
+        if room_id:
+            text = tr("binding.room_status", room=room_id, status=text)
+        if application_id:
+            text += "\n" + tr("binding.application_id", id=application_id)
+        self.binding_status_label.setText(text)
+        busy = state in {"submitting", "checking"}
+        same_room = self._binding_room_draft == room_id and self.cfg.feed.binding_room == room_id
+        self.binding_apply_btn.setEnabled(not busy and not (
+            same_room and state in {"pending", "waiting", "ready"}
+        ))
+        self.binding_resume_btn.setEnabled(not busy)
+
+    def sync_binding_feed(self, feed: ExternalFeedConfig) -> None:
+        # 防止仍然打开的设置草稿在“应用”时还原旧连接。
+        # 异步申请返回时，用户可能已在准备另一个连接；保留新草稿。
+        if not feed.binding_room or not self._feed_draft_edited:
+            self.cfg.feed.url = feed.url
+            self.cfg.feed.binding_room = feed.binding_room
+            self.cfg.feed.token = feed.token
+            self.cfg.feed.token_user_supplied = feed.token_user_supplied
+            for widget, value in ((self._dmj_url_edit, feed.url), (self._dmj_token_edit, feed.token)):
+                previous = widget.blockSignals(True)
+                widget.setText(value)
+                widget.blockSignals(previous)
+            self._feed_draft_edited = False
+        if feed.binding_room and not self._binding_room_edited:
+            self.binding_room_edit.setText(feed.binding_room)
+            self._binding_room_edited = False
+        self._render_binding_status()
+        self._update_transport_hint()
+        self._reset_feed_test()
+
     def _feed_draft(self) -> tuple[str, str]:
         return self.cfg.feed.url.strip(), self.cfg.feed.token.strip()
 
@@ -894,6 +1012,7 @@ class SettingsDialog(QDialog):
             )
             return
         self.feed_test_label.clear()
+        self.cfg.feed.binding_room = ""
         self.feed_applied.emit(url, token)
 
     def show_feed_save_error(self) -> None:

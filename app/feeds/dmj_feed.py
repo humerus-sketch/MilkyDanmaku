@@ -99,8 +99,8 @@ def _is_loopback(host: str) -> bool:
     return mapped.is_loopback if mapped is not None else address.is_loopback
 
 
-def dmj_endpoint(url: str, token: str) -> tuple[str, str]:
-    """校验地址和房间接收令牌，并确定唯一的 DMJ 事件路径。"""
+def dmj_events_url(url: str) -> str:
+    """校验传输方式，并确定唯一的 DMJ 事件地址。"""
     value = (url or "").strip()
     if not value:
         raise DmjFeedError("请填写 DMJ 服务地址", "configuration")
@@ -130,14 +130,19 @@ def dmj_endpoint(url: str, token: str) -> tuple[str, str]:
         raise DmjFeedError(
             "此 DMJ 地址需要使用 WSS 或 HTTPS", "configuration", probe_code="insecure_transport"
         )
+    use_plain_ws = parts.scheme in ("ws", "http") or (not has_scheme and host == DEFAULT_FEED_HOST)
+    scheme = "ws" if use_plain_ws else "wss"
+    return urlunsplit((scheme, parts.netloc, EVENTS_PATH, "", ""))
+
+
+def dmj_endpoint(url: str, token: str) -> tuple[str, str]:
+    endpoint = dmj_events_url(url)
     token = (token or "").strip()
     if not token:
         raise DmjFeedError("请填写房间绑定后发放的 DMJ 接收令牌", "configuration", probe_code="missing_token")
     if not _TOKEN.fullmatch(token):
         raise DmjFeedError("DMJ 接收令牌格式不正确", "configuration")
-    use_plain_ws = parts.scheme in ("ws", "http") or (not has_scheme and host == DEFAULT_FEED_HOST)
-    scheme = "ws" if use_plain_ws else "wss"
-    return urlunsplit((scheme, parts.netloc, EVENTS_PATH, "", "")), token
+    return endpoint, token
 
 
 def _handshake_error(exc: aiohttp.WSServerHandshakeError) -> DmjFeedError:

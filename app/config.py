@@ -127,6 +127,7 @@ class ExternalFeedConfig:
     token: str = field(default=DEFAULT_FEED_TOKEN, repr=False)
     max_delay: int = 30
     token_user_supplied: bool = False
+    binding_room: str = ""  # 自动绑定按服务地址和房间从系统凭据库读取令牌。
 
 @dataclass
 class WindowConfig:

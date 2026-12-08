@@ -29,6 +29,8 @@ from .models import (
     DanmakuMessage,
     SuperChatDeletion,
 )
+from .feeds.dmj_binding import Binding
+from .services.binding_service import BindingService
 from .services.feed_service import FeedService
 from .ui.avatar import AvatarLoader
 from .ui.hotkeys import HotkeyManager
@@ -77,6 +79,9 @@ class MilkyApplication(QObject):
         # 推流窗口 = 主窗画面的不透明镜像，给 OBS 做窗口采集
         self.stream = StreamWindow(self.overlay.view, self.cfg)
         self.feed = FeedService(self)
+        self.binding = BindingService(self)
+        self._bound_token = ""
+        self._rejected_binding_token = ""
         self.hotkeys = HotkeyManager(self)
 
         self._save_timer = QTimer(self)
@@ -97,10 +102,12 @@ class MilkyApplication(QObject):
         # 推流窗口依赖主窗已经布局好（排版坐标按主窗视图算）
         self._sync_stream_window()
         self.start_feed()
-        if not self.cfg.feed.token.strip():
+        if not self.cfg.feed.binding_room and not self.cfg.feed.token.strip():
             QTimer.singleShot(0, self.open_settings)
 
     def _wire(self) -> None:
+        self.binding.changed.connect(self._on_binding_state)
+        self.binding.received.connect(self._on_binding_received)
         self.feed.message_received.connect(self._on_feed_message)
         self.feed.history_received.connect(self._on_history_received)
         self.feed.sc_deleted.connect(self._on_sc_deleted)
@@ -122,6 +129,12 @@ class MilkyApplication(QObject):
     def start_feed(self) -> None:
         if self._quitting:
             return
+        if self.cfg.feed.binding_room:
+            self._rejected_binding_token = ""
+            self.feed.stop()
+            self._bound_token = ""
+            self.binding.request(self.cfg.feed.url, self.cfg.feed.binding_room)
+            return
         if not self.cfg.feed.token.strip():
             self.feed.stop(reset_history=True)
             self._set_status("status.dmj_no_token")
@@ -130,16 +143,61 @@ class MilkyApplication(QObject):
         self.feed.start(self.cfg.feed)
 
     def stop_feed(self) -> None:
+        self.binding.cancel()
+        self._bound_token = ""
         self.feed.stop()
         self._set_status("status.dmj_stopped")
 
     def _feed_signature(self) -> tuple[str, str]:
         return self.cfg.feed.url.strip(), self.cfg.feed.token.strip()
 
+    def _on_binding_state(self, state: str, room: str, application_id: str) -> None:
+        if self._settings is not None:
+            self._settings.set_binding_status(state, room, application_id)
+        if room and state not in ("idle", "ready") and not self.feed.running and not self._quitting:
+            self._set_status("binding." + state)
+
+    def _on_binding_received(self, url: str, binding: Binding) -> None:
+        if self._quitting:
+            return
+        current = self.cfg.feed
+        switched = (url, binding.room_id) != (current.url, current.binding_room)
+        if switched:
+            if binding.status not in ("pending", "approved"):
+                return
+            chosen = replace(current, url=url, binding_room=binding.room_id, token="", token_user_supplied=False)
+            if not self.store.save(replace(self.cfg, feed=chosen)):
+                self.binding.cancel()
+                if self._settings is not None:
+                    self._settings.show_feed_save_error()
+                return
+            self.cfg.feed = chosen
+            self._bound_token = ""
+            self.feed.stop(reset_history=True)
+            self._reset_feed_scene()
+            if self._settings is not None:
+                self._settings.sync_binding_feed(chosen)
+        token = binding.receiver_token if binding.status == "approved" else ""
+        if not token:
+            self._bound_token = ""
+            self.feed.stop(reset_history=True)
+            self._set_status("status.dmj_stopped")
+            return
+        if token == self._rejected_binding_token:
+            # 已核对过同一个被拒令牌；保留错误提示，等待用户重连或修正服务配置。
+            self._set_status("status.dmj_auth_failed")
+            return
+        if token != self._bound_token or not self.feed.running:
+            self._bound_token = token
+            self._set_status("status.dmj_connecting")
+            # 领取的令牌只传给运行中的接收服务，普通 JSON 配置只保存所选服务和房号。
+            self.feed.start(replace(self.cfg.feed, token=token))
+
     def _on_feed_status(self, state: str, detail: dict) -> None:
         if self._quitting:
             return
         if state in ("ready", "status"):
+            self._rejected_binding_token = ""
             instance_id = detail["instanceId"]
             if instance_id != self._feed_instance_id:
                 self._reset_feed_scene(instance_id)
@@ -156,6 +214,11 @@ class MilkyApplication(QObject):
             else:
                 key = DMJ_ERROR_STATUS.get(detail.get("reason"), "status.dmj_connection_failed")
                 self._set_status(key)
+            if (detail.get("reason") == "authentication" and self.cfg.feed.binding_room
+                    and self._bound_token and self._bound_token != self._rejected_binding_token
+                    and (self.binding.url, self.binding.room) == (self.cfg.feed.url, self.cfg.feed.binding_room)):
+                self._rejected_binding_token = self._bound_token
+                self.binding.request(self.cfg.feed.url, self.cfg.feed.binding_room)
 
     def clear_danmaku(self) -> None:
         self.feed.discard_backfill()
@@ -247,9 +310,11 @@ class MilkyApplication(QObject):
         dialog.set_stream_width(self.overlay.view.width())
         dialog.applied.connect(self.apply_config)
         dialog.feed_applied.connect(self.apply_feed_config)
+        dialog.binding_requested.connect(self.binding.request_from_settings)
         dialog.language_changed.connect(self._on_language_changed)
         dialog.finished.connect(self._on_settings_closed)
         self._settings = dialog
+        dialog.set_binding_status(self.binding.state, self.binding.room, self.binding.application_id)
         self._render_status()
         dialog.show()
         dialog.raise_()
@@ -264,12 +329,16 @@ class MilkyApplication(QObject):
 
     def apply_feed_config(self, url: str, token: str) -> None:
         previous = self._feed_signature()
-        feed = replace(self.cfg.feed, url=url, token=token, token_user_supplied=True)
+        feed = replace(self.cfg.feed, url=url, token=token, token_user_supplied=True, binding_room="")
         if not self.store.save(replace(self.cfg, feed=feed)):
             if self._settings is not None:
                 self._settings.show_feed_save_error()
             return
+        self.binding.cancel()
+        self._bound_token = ""
         self.cfg.feed = feed
+        if self._settings is not None:
+            self._settings.sync_binding_feed(feed)
         if self._feed_signature() != previous:
             self._reset_feed_scene()
         self.start_feed()
@@ -278,7 +347,7 @@ class MilkyApplication(QObject):
         self._apply_config(self.store.load())
 
     def _apply_config(self, cfg: AppConfig) -> None:
-        old_feed = self._feed_signature()
+        old_feed = (self._feed_signature(), self.cfg.feed.binding_room)
         self.cfg = cfg
         set_language(cfg.ui.language)
         self.overlay.apply_config(cfg)
@@ -286,7 +355,10 @@ class MilkyApplication(QObject):
         if self._settings is not None:
             self._settings.set_stream_width(self.overlay.view.width())
         self._apply_hotkeys()
-        if self._feed_signature() != old_feed:
+        if (self._feed_signature(), cfg.feed.binding_room) != old_feed:
+            self.binding.cancel()
+            self._bound_token = ""
+            self.feed.stop(reset_history=True)
             self._reset_feed_scene()
             self.start_feed()
         else:
@@ -538,6 +610,7 @@ class MilkyApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
+        self.binding.cancel()
         self._save_timer.stop()
         try:
             self.feed.stop()
