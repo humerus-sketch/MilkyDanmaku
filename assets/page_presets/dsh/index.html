@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="acid">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05080d">
+  <meta name="description" content="哔哩哔哩游戏直播间使用的战术风弹幕姬 / OBS 浏览器源悬浮层">
+  <title>NIGHTFALL // 弹幕战术终端</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23070b10'/%3E%3Cpath d='M14 24h36v22H14z' fill='none' stroke='%23c8ff45' stroke-width='3'/%3E%3Cpath d='M22 24l-5-8m25 8 5-8' stroke='%23c8ff45' stroke-width='3'/%3E%3Cpath d='M24 34v4m16-4v4' stroke='%23ff679b' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="scene" id="scene" aria-hidden="true">
+    <svg class="scene__art" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="skyGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#02060b"/>
+          <stop offset=".4" stop-color="#06131d"/>
+          <stop offset=".66" stop-color="#1c1617"/>
+          <stop offset=".78" stop-color="#0b1117"/>
+          <stop offset="1" stop-color="#04080c"/>
+        </linearGradient>
+        <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5">
+          <stop offset="0" stop-color="#ffdba4" stop-opacity=".84"/>
+          <stop offset=".16" stop-color="#ffa363" stop-opacity=".55"/>
+          <stop offset=".42" stop-color="#d7603f" stop-opacity=".23"/>
+          <stop offset=".72" stop-color="#913c35" stop-opacity=".08"/>
+          <stop offset="1" stop-color="#913c35" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="floorGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#07121a" stop-opacity=".15"/>
+          <stop offset=".4" stop-color="#040a10" stop-opacity=".82"/>
+          <stop offset="1" stop-color="#020508"/>
+        </linearGradient>
+        <linearGradient id="fogGradient" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#0b151c" stop-opacity="0"/>
+          <stop offset=".35" stop-color="#24414c" stop-opacity=".24"/>
+          <stop offset=".62" stop-color="#c46a50" stop-opacity=".1"/>
+          <stop offset="1" stop-color="#071018" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="towerGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#0b1822"/>
+          <stop offset="1" stop-color="#03080d"/>
+        </linearGradient>
+        <linearGradient id="vignette" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#020509" stop-opacity=".86"/>
+          <stop offset=".22" stop-color="#020509" stop-opacity=".12"/>
+          <stop offset=".68" stop-color="#020509" stop-opacity=".12"/>
+          <stop offset="1" stop-color="#010307" stop-opacity=".93"/>
+        </linearGradient>
+        <filter id="fogBlur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="26"/>
+        </filter>
+        <filter id="softBlur" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.2"/>
+        </filter>
+      </defs>
+
+      <rect width="1920" height="1080" fill="url(#skyGradient)"/>
+      <circle cx="1205" cy="448" r="470" fill="url(#sunGlow)"/>
+      <circle cx="1205" cy="448" r="188" fill="#ffd2a0" opacity=".16"/>
+      <circle cx="1205" cy="448" r="160" fill="#120e12" opacity=".94"/>
+      <circle cx="1205" cy="448" r="160" fill="none" stroke="#ff9d67" stroke-opacity=".18" stroke-width="2"/>
+
+      <g opacity=".38" fill="none" stroke="#8eb7c3">
+        <circle cx="1205" cy="448" r="286" stroke-opacity=".12" stroke-dasharray="1 13"/>
+        <path d="M866 448h-84m525-84v-84m0 168v84m-84-84h84" stroke-opacity=".15"/>
+      </g>
+
+      <g fill="#071018">
+        <path d="M0 636 96 580l108 30 94-80 82 54 79-23 92 49 103-63 72 44 102-26 80 41 91-13 109 48 93-38 99 31 98-58 102 54 106-14 105 48 100-19 96 33h-1920Z" opacity=".82"/>
+      </g>
+      <g fill="#09131b" opacity=".92">
+        <path d="M0 676h1920v404H0z"/>
+        <path d="M1468 700V487l18-27 15 21v-74l23-24 20 22v92l24-18 17 31v190Zm-128 6V603l17-21 20 18v92Zm-135 4V553l23-18 16 24v151Zm-1053 15V567l18-28 21 18v159Zm-92-3V625l18-22 17 19v61Z"/>
+        <path d="m0 641 116-29 61 22 92-61 79 33 118-17 95 51 108-19 82 35 116-26 97 41 118-28 72 29 61-13 101 48 98-33 87 36 112-24 106 44 99-20 84 22v47H0Z" opacity=".7"/>
+      </g>
+
+      <g fill="none" stroke="#73a8b8" stroke-opacity=".13" stroke-width="1">
+        <path d="M1120 715 246 1080M1120 715 478 1080M1120 715 694 1080M1120 715 916 1080M1120 715 1120 1080M1120 715 1324 1080M1120 715 1544 1080M1120 715 1768 1080M1120 715 1900 1012"/>
+        <path d="M0 768h1920M0 826h1920M0 904h1920M0 1000h1920" opacity=".65"/>
+      </g>
+      <rect y="615" width="1920" height="250" fill="url(#fogGradient)" filter="url(#fogBlur)" opacity=".82"/>
+      <rect y="560" width="1920" height="460" fill="url(#floorGradient)"/>
+      <rect width="1920" height="1080" fill="url(#vignette)"/>
+
+      <g fill="#ffb178" filter="url(#softBlur)">
+        <circle cx="695" cy="474" r="2" opacity=".4"/>
+        <circle cx="754" cy="388" r="1.6" opacity=".27"/>
+        <circle cx="1538" cy="430" r="2.3" opacity=".25"/>
+        <circle cx="1618" cy="558" r="1.4" opacity=".38"/>
+        <circle cx="430" cy="522" r="1.6" opacity=".22"/>
+      </g>
+      <g fill="#8fd9e4" opacity=".55">
+        <path d="M1609 552h52v5h-52z" opacity=".15"/>
+        <path d="M1492 420h34v3h-34z" opacity=".11"/>
+        <path d="M1710 486h28v3h-28z" opacity=".13"/>
+        <path d="M307 604h87v3h-87z" opacity=".1"/>
+        <path d="M244 498h48v2h-48z" opacity=".14"/>
+      </g>
+    </svg>
+
+    <div class="scene__grid"></div>
+    <div class="scene__sector">07</div>
+    <div class="scene__waypoint">
+      <span class="scene__waypoint-diamond"></span>
+      <div>
+        <b>ASH-07</b>
+        <small>SECTOR // 1420m</small>
+      </div>
+    </div>
+    <div class="scene__scan"></div>
+    <div class="scene__vignette"></div>
+  </div>
+
+  <div class="screen-grain" aria-hidden="true"></div>
+  <div class="transparency-grid" id="transparencyGrid" aria-hidden="true"></div>
+
+  <main class="stage" id="stage">
+    <span class="screen-corner screen-corner--tl" aria-hidden="true"></span>
+    <span class="screen-corner screen-corner--tr" aria-hidden="true"></span>
+    <span class="screen-corner screen-corner--bl" aria-hidden="true"></span>
+    <span class="screen-corner screen-corner--br" aria-hidden="true"></span>
+
+    <header class="identity">
+      <div class="brandline">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M8.5 10.5 5.5 6M23.5 10.5l3-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/>
+            <rect x="4.5" y="10.5" width="23" height="16" rx="3" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M11.5 16v3.5m9-3.5v3.5" stroke="#ff679b" stroke-width="2.2" stroke-linecap="square"/>
+            <path d="M12 22c2.7 1.3 5.3 1.3 8 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <span class="brand-mark__live"></span>
+        </div>
+        <div class="brand-copy">
+          <p class="eyebrow"><span>BILIBILI LIVE</span><i></i><span>TACTICAL COMMS</span></p>
+          <h1 id="brandName">战术终端 <span>NIGHTFALL</span></h1>
+        </div>
+        <div class="live-badge">
+          <span class="live-badge__dot"></span>
+          <span class="live-badge__copy"><b>DMJ</b><small id="liveLabel">等待连接</small></span>
+          <time class="live-badge__time" id="elapsed" title="本次连接时长">--:--:--</time>
+        </div>
+      </div>
+
+      <div class="streamline">
+        <span class="streamline__index" id="roomLabel">ROOM / —</span>
+        <span class="streamline__slash" aria-hidden="true"></span>
+        <h2 class="streamline__title" id="streamTitle">弹幕通讯</h2>
+        <span class="streamline__tag" id="liveState">DMJ v1</span>
+      </div>
+
+      <div class="metrics">
+        <div class="metric metric--heat">
+          <div class="metric__copy">
+            <span class="metric__label">列表内点赞 <em>LIKES</em></span>
+            <div class="metric__value"><b id="likeCount">0</b></div>
+          </div>
+        </div>
+        <div class="metric">
+          <div class="metric__copy">
+            <span class="metric__label">列表内弹幕 <em>COMMS</em></span>
+            <div class="metric__value"><b id="totalComms">0</b></div>
+          </div>
+          <div class="metric__ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="metric">
+          <div class="metric__copy">
+            <span class="metric__label">列表内上舰 <em>CREW</em></span>
+            <div class="metric__value"><b id="crewValue">0</b><span>笔</span></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="uplink" aria-label="推流状态">
+      <div class="uplink__top">
+        <span class="eyebrow">UPLINK <i>/</i> 推流链路</span>
+        <button class="console-trigger js-ui" id="settingsToggle" type="button" aria-label="打开终端控制台" aria-expanded="false" aria-controls="console">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M9.8 3h4.4l.7 2.1 2 .9 2-1 2.2 3.8-1.6 1.5.2 2.3 1.7 1.4-2.2 3.8-2.1-.6-1.8 1.3-.4 2.2h-4.4l-.7-2.1-2-.9-2 1L3.6 19l1.7-1.5-.2-2.3L3.4 13.8 5.6 10l2.1.6 1.8-1.3L9.8 3Z" stroke="currentColor" stroke-width="1.2"/>
+            <circle cx="12" cy="12.5" r="3.2" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+          <span>控制台</span>
+        </button>
+      </div>
+      <div class="uplink__main">
+        <div class="uplink__clock"><b id="clockMain">--:--</b><span id="clockSeconds">:--</span><em>LOCAL</em></div>
+        <div class="uplink__air">
+          <span class="live-badge__dot"></span>
+          <div><b>NIGHTFALL</b><span id="surface"></span></div>
+        </div>
+      </div>
+      <div class="uplink__bottom">
+        <div class="uplink__stat">
+          <span>SIGNAL</span>
+          <b class="is-good" id="signalState">待连接</b>
+        </div>
+        <div class="uplink__stat"><span>SOURCE</span><b id="sourceName">—</b></div>
+        <div class="uplink__stat"><span>PROTOCOL</span><b>DMJ v1</b></div>
+      </div>
+    </section>
+
+    <section class="panel chat-panel" id="chatPanel" aria-label="实时弹幕">
+      <div class="panel__surface"></div>
+      <header class="panel__head chat__head">
+        <span class="panel__num">01</span>
+        <div class="panel__titles">
+          <span class="panel__kicker">BILIBILI / LIVE FEED</span>
+          <h2>弹幕通讯</h2>
+        </div>
+        <div class="chat__link">
+          <span class="chat__wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="chat__link-copy"><b id="linkText">等待连接</b><small id="linkSub">DMJ v1</small></span>
+          <span class="status-dot is-warn" id="bridgeDot"></span>
+        </div>
+      </header>
+
+      <div class="chat__viewport" id="feed" role="log" aria-live="polite" aria-label="实时弹幕列表">
+        <noscript><p class="chat__fallback">请启用 JavaScript 以接收实时弹幕。</p></noscript>
+      </div>
+
+      <footer class="chat__foot">
+        <div class="link-health">
+          <span class="wavebars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span><b>DMJ</b><small id="footState">等待连接</small></span>
+        </div>
+        <div class="chat__ticker">
+          <span class="chat__ticker-label">动态</span>
+          <div class="chat__ticker-window">
+            <div class="chat__ticker-track"><span id="ticker">等待直播间事件</span>
+            </div>
+          </div>
+        </div>
+        <div class="chat__received">
+          <span>RECV</span>
+          <b id="msgCount">0</b>
+        </div>
+      </footer>
+    </section>
+
+    <aside class="rail" aria-label="直播间数据">
+      <section class="panel panel--alt mission" id="missionPanel" aria-label="当前事件分布">
+        <div class="panel__surface"></div>
+        <header class="panel__head panel__head--compact">
+          <span class="panel__num">02</span>
+          <div class="panel__titles">
+            <span class="panel__kicker">MISSION LOG / EVENTS</span>
+            <h2>通讯记录</h2>
+          </div>
+          <span class="panel__side" id="listSize">0</span>
+        </header>
+        <div class="mission__body">
+          <div class="mainquest">
+            <div class="mainquest__meta"><span>LATEST EVENT</span></div>
+            <div class="mainquest__title"><h3 id="lastEvent">等待直播间事件</h3></div>
+          </div>
+          <div id="mix"></div>
+        </div>
+        <footer class="mission__foot"><span class="blink-dot"></span>当前列表中的事件分布</footer>
+      </section>
+
+      <section class="panel squad dmj-main-only" id="squadPanel" aria-label="最近三笔支援">
+        <div class="panel__surface"></div>
+        <header class="panel__head panel__head--compact">
+          <span class="panel__num">03</span>
+          <div class="panel__titles">
+            <span class="panel__kicker">SQUAD / SUPPORT LOG</span>
+            <h2>最近支援</h2>
+          </div>
+          <span class="panel__side panel__side--word">LAST 3</span>
+        </header>
+        <div class="squad__list" id="supportList"></div>
+        <footer class="squad__foot">
+          <span>礼物 · 醒目留言 · 大航海</span><span class="squad__code">SUPPORT // LIVE</span>
+        </footer>
+      </section>
+
+      <section class="signal-rack" aria-label="弹幕链路质量">
+        <div class="radar" aria-hidden="true"><span class="radar__sweep"></span><i></i><b></b></div>
+        <div class="signal-rack__copy">
+          <span class="panel__kicker">UPLINK STATUS</span>
+          <h3>弹幕链路 <b id="radarState">等待连接</b></h3>
+          <p id="radarInfo">DMJ v1</p>
+        </div>
+        <span class="signal-rack__stamp">DMJ<br>HUD</span>
+      </section>
+    </aside>
+  </main>
+
+  <div class="scrim" id="scrim" hidden></div>
+
+  <aside class="console" id="console" role="dialog" aria-modal="true" aria-labelledby="consoleTitle" hidden>
+    <header class="console__head">
+      <div>
+        <span class="console__kicker">NIGHTFALL / CONTROL DECK</span>
+        <h2 id="consoleTitle">终端控制台</h2>
+      </div>
+      <button class="console__close js-ui" id="consoleClose" type="button" aria-label="关闭控制台">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19" stroke="currentColor" stroke-width="1.4"/></svg>
+      </button>
+    </header>
+
+    <div class="console__body">
+      <section class="control-group">
+        <h3><span>01</span>直播资料<i></i></h3>
+        <label class="field">
+          <span>主播名 / CALLSIGN</span>
+          <input id="nameInput" type="text" maxlength="16" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>直播标题 / MISSION TITLE</span>
+          <input id="titleInput" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>直播间号 / ROOM ID</span>
+          <input id="roomInput" type="text" maxlength="12" inputmode="numeric" autocomplete="off" spellcheck="false">
+        </label>
+      </section>
+
+      <section class="control-group">
+        <h3><span>02</span>数据源<i></i></h3>
+        <div class="control-inline"><span class="bridge-state" id="bridgeState">客户端 DMJ 连接</span></div>
+      </section>
+
+      <section class="control-group">
+        <h3><span>03</span>画面模块<i></i></h3>
+        <div class="toggle-row"><span>通讯记录</span><button class="switch" type="button" data-toggle="showMission" aria-label="显示通讯记录" aria-pressed="true"><i></i></button></div>
+        <div class="toggle-row"><span>最近支援</span><button class="switch" type="button" data-toggle="showSquad" aria-label="显示最近支援" aria-pressed="true"><i></i></button></div>
+        <div class="toggle-row"><span>夜航星场景 <small>主播端</small></span><button class="switch" type="button" data-toggle="showScene" aria-label="显示场景" aria-pressed="true"><i></i></button></div>
+        <div class="toggle-row"><span>扫描线 / 光效</span><button class="switch" type="button" data-toggle="effects" aria-label="启用扫描线和光效" aria-pressed="true"><i></i></button></div>
+      </section>
+
+      <section class="control-group">
+        <h3><span>04</span>战术配色<i></i></h3>
+        <div class="swatches" role="group" aria-label="战术配色">
+          <button class="swatch" type="button" data-theme="acid" aria-pressed="true"><span class="swatch__dot" style="--dot:#c8ff45"></span><span>酸橙战术<small>ACID</small></span></button>
+          <button class="swatch" type="button" data-theme="pink" aria-pressed="false"><span class="swatch__dot" style="--dot:#ff70a8"></span><span>霓虹应援<small>NEON</small></span></button>
+          <button class="swatch" type="button" data-theme="cyan" aria-pressed="false"><span class="swatch__dot" style="--dot:#55e6ff"></span><span>极地电波<small>CYBER</small></span></button>
+        </div>
+      </section>
+
+    </div>
+
+    <footer class="console__foot">
+      <span><i></i>配置自动保存在本机</span>
+      <span>NIGHTFALL / DSH</span>
+    </footer>
+  </aside>
+
+  <script src="app.js"></script>
+</body>
+</html>

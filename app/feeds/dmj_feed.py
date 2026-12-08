@@ -25,9 +25,9 @@ from ..models import (
     KIND_SUPER_CHAT,
     ChatBackfill,
     DanmakuMessage,
+    DmjPageEvent,
     SuperChatDeletion,
 )
-from ..translate.base import guess_language
 from ..utils.bilibili_images import bilibili_image_url
 from ..utils.logger import get_logger
 from .dmj_history import ChatHistoryCursor, HistoryAnchor, history_lines, retry_after_seconds, sequence_number
@@ -303,8 +303,36 @@ def _event_id(value: Any) -> str:
     return ""
 
 
+_CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+
+# 中文里常见的虚词 / 口语词。用来救「中文夹一个假名」被误判成日语的情况，
+# ACG 直播间里「主播好可爱の」这种写法非常常见。
+_ZH_HINTS = (
+    "的", "了", "吗", "呢", "吧", "啊", "呀", "哦", "嗯", "这", "那", "很", "是",
+    "我", "你", "他", "她", "不", "没", "就", "都", "也", "还", "要", "会", "能",
+    "什么", "怎么", "为什么", "哈哈", "谢谢", "真的", "可以", "主播", "直播",
+)
+# 日语语法标记：出现这些基本可以确定是日语（中文不会出现「です」「ます」）
+_JA_HINTS = (
+    "です", "ます", "ません", "ました", "でした", "ください", "ですね", "だよ",
+    "かな", "して", "している", "って", "けど", "ので", "ありがとう", "おやすみ",
+    "すごい", "かわいい", "よろしく",
+)
+
+
 def _translation_language(text: str) -> str:
-    return "ja" if guess_language(text) == "ja" else "zh"
+    """Select a legacy primary subtitle language when DMJ omitted its language tag."""
+    sample = text[:200]
+    kana = len(_KANA.findall(sample))
+    if not kana:
+        return "zh"
+    han = len(_CJK.findall(sample))
+    if not han or any(h in sample for h in _JA_HINTS):
+        return "ja"
+    if kana <= 2 and any(h in sample for h in _ZH_HINTS):
+        return "zh"
+    return "ja" if kana >= 4 or (kana >= 2 and kana * 2 >= han) else "zh"
 
 
 def _image_url(value: Any) -> str:
@@ -339,27 +367,32 @@ def _avatar_url(data: dict[str, Any], raw: dict[str, Any]) -> str:
     return ""
 
 
-def _set_translations(msg: DanmakuMessage, data: dict[str, Any]) -> None:
+def subtitle_values(data: dict[str, Any]) -> tuple[dict[str, str], str, str]:
+    translations: dict[str, str] = {}
     values = data.get("translations")
     if isinstance(values, dict):
         for language in ("zh", "ja"):
             text = _text(values.get(language))
             if text:
-                msg.translations[language] = text
+                translations[language] = text
 
     primary = _text(data.get("translation"))
     language = _text(data.get("translationLanguage"))
     if primary:
         if language in ("zh", "ja"):
-            msg.translations.setdefault(language, primary)
+            translations.setdefault(language, primary)
         else:
-            matching = [target for target, text in msg.translations.items() if text == primary]
+            matching = [target for target, text in translations.items() if text == primary]
             language = matching[0] if len(matching) == 1 else _translation_language(primary)
-    elif msg.translations:
-        if language not in msg.translations:
-            language = "ja" if "ja" in msg.translations else "zh"
-        primary = msg.translations[language]
+    elif translations:
+        if language not in translations:
+            language = "ja" if "ja" in translations else "zh"
+        primary = translations[language]
+    return translations, primary, language
 
+
+def _set_translations(msg: DanmakuMessage, data: dict[str, Any]) -> None:
+    msg.translations, primary, language = subtitle_values(data)
     if primary:
         msg.translated = primary
         msg.trans_lang = language
@@ -392,7 +425,7 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
         if not instance_id or not isinstance(values, list):
             return None
         sc_ids = tuple(dict.fromkeys(value for item in values if (value := _event_id(item))))
-        return SuperChatDeletion(instance_id, sc_ids) if sc_ids else None
+        return SuperChatDeletion(instance_id, sc_ids, frame) if sc_ids else None
 
     kind = _EVENT_KINDS.get(event_type)
     if kind is None:
@@ -425,6 +458,7 @@ def map_dmj_event(frame: dict[str, Any]) -> DanmakuMessage | SuperChatDeletion |
 
     msg = DanmakuMessage(
         kind=kind,
+        raw=frame,
         username=_text(data.get("name")) if event_type != "chat-mirror" else "",
         face=_avatar_url(data, raw) if event_type != "chat-mirror" else "",
         content=text,
@@ -473,9 +507,10 @@ class DmjFeedClient:
         self,
         url: str,
         token: str,
-        on_event: Callable[[DanmakuMessage | SuperChatDeletion | ChatBackfill], None],
+        on_event: Callable[[DanmakuMessage | SuperChatDeletion | ChatBackfill | DmjPageEvent], None],
         on_status: Callable[[str, dict[str, Any]], None],
         *,
+        include_page_events: bool = False,
         max_delay: int = 30,
         history_cursor: ChatHistoryCursor | None = None,
         backfill_state: Callable[[], tuple[int, float | None]] | None = None,
@@ -483,11 +518,12 @@ class DmjFeedClient:
         self._url = url
         self._token = token
         self._on_event = on_event
+        self._include_page_events = include_page_events
         self._on_status = on_status
         self._max_delay = max(3, int(max_delay))
         self._history = history_cursor if history_cursor is not None else ChatHistoryCursor()
         self._get_backfill_state = backfill_state or (lambda: (0, None))
-        self._seen: OrderedDict[str, None] = OrderedDict()
+        self._seen: OrderedDict[tuple[str, str, str], None] = OrderedDict()
         self.frames = 0
         self.messages = 0
 
@@ -587,6 +623,7 @@ class DmjFeedClient:
         messages: list[DanmakuMessage] = []
         for _, row in sorted(result.rows.items()):
             message = map_dmj_event({
+                "version": 1,
                 "type": "chat",
                 "instanceId": instance_id,
                 "serverTime": row.get("completedAt"),
@@ -620,17 +657,31 @@ class DmjFeedClient:
             return
         if _instance_id(event) != self._history.instance_id:
             return
-        message = map_dmj_event(event)
-        if message is None:
+        event_type, data = event.get("type"), event.get("data")
+        if not isinstance(event_type, str) or not event_type or event_type == "ready" or not isinstance(data, dict):
             return
-        if isinstance(message, DanmakuMessage):
-            if message.sequence and not self._history.claim(message.sequence):
+        message = map_dmj_event(event)
+        if message is None and not self._include_page_events:
+            return
+
+        # 只有普通或跨房弹幕进入历史游标。无 ID 的即时事件逐条派发。
+        sequence = sequence_number(data.get("sequence")) if event_type in ("chat", "chat-mirror") else 0
+        if sequence:
+            if not self._history.claim(sequence):
                 return
-            if not message.sequence and message.msg_id.startswith("ext-"):
-                if message.msg_id in self._seen:
+        elif event_type != "sc-delete":
+            id_field = "id"
+            event_id = _event_id(data.get(id_field))
+            if not event_id and event_type == "sc":
+                id_field = "scId"
+                event_id = _event_id(data.get(id_field))
+            if event_id:
+                key = (event_type, id_field, event_id)
+                if key in self._seen:
                     return
-                self._seen[message.msg_id] = None
+                self._seen[key] = None
                 if len(self._seen) > _MAX_SEEN:
                     self._seen.popitem(last=False)
+        if event_type != "sc-delete":
             self.messages += 1
-        self._on_event(message)
+        self._on_event(message if message is not None else DmjPageEvent(event))

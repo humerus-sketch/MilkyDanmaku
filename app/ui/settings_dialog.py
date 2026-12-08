@@ -1,13 +1,13 @@
-"""设置面板：所有参数可视化配置 + 实时预览 + 多方案管理。"""
+"""原生连接、页面预设与窗口设置。"""
 
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -45,33 +45,11 @@ from ..config import (
     ConfigStore,
     ExternalFeedConfig,
     app_home,
-    apply_preset,
-    preset_payload,
 )
-from ..feeds.dmj_feed import DmjFeedError, dmj_endpoint, probe_dmj
+from ..feeds.dmj_feed import DmjFeedError, dmj_endpoint, dmj_events_url, probe_dmj
 from ..i18n import LANG_JA, LANG_ZH, get_language, set_language, tr
-from .avatar import AvatarLoader
+from ..page_presets import import_page_preset, list_page_presets
 from .icon import logo_pixmap
-from .preview import PreviewPane
-from .renderer import (
-    BUBBLE_STYLE_NEKO,
-    BUBBLE_STYLE_STICKER,
-    BUBBLE_STYLE_SWOOSH,
-    BUBBLE_STYLE_TUCK,
-    BUBBLE_STYLE_PX_FRAME,
-    BUBBLE_STYLE_PX_DOTTED,
-    BUBBLE_STYLE_PX_CAPSULE,
-    BUBBLE_STYLE_PX_TITLE,
-    BUBBLE_STYLE_PX_DARK,
-    BUBBLE_STYLE_PX_TAG,
-    BUBBLE_STYLE_PX_BLUE,
-    BUBBLE_STYLE_PX_BLUE_TAG,
-    PAID_STYLE_BAR,
-    PAID_STYLE_CARD,
-    PAID_STYLE_CLASSIC,
-    PAID_STYLE_GLASS,
-    PAID_STYLE_GLOW,
-)
 from .widgets import (
     ColorButton,
     SectionTitle,
@@ -81,7 +59,6 @@ from .widgets import (
     make_search_icon,
     section_title,
 )
-from .theme import system_fonts
 
 
 class _NavAdapter:
@@ -150,18 +127,17 @@ class SettingsDialog(QDialog):
         self,
         cfg: AppConfig,
         store: ConfigStore,
-        avatar_loader: AvatarLoader,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.cfg = cfg.clone()
         self._store = store
-        self._loader = avatar_loader
         self._current_tab = 0
-        self._profile_dirty = False
         self._dmj_status_text = ""
         self._binding_state = ("idle", "", "")
         self._binding_room_draft = self.cfg.feed.binding_room
+        # Keep connection edits separate from the configuration submitted by Apply/OK.
+        self._feed_inputs = replace(self.cfg.feed)
         self._feed_draft_edited = False
         self._binding_room_edited = False
         self._active_feed = self._feed_draft()
@@ -169,14 +145,10 @@ class SettingsDialog(QDialog):
         self._feed_probe_pending = False
 
         self.setWindowTitle(f"{tr('app.name')} · {tr('settings.title')}")
-        self.setMinimumSize(1060, 720)
-        self.resize(1120, 760)
+        self.setMinimumSize(560, 440)
+        self.resize(760, 620)
         self.setSizeGripEnabled(True)
 
-        self._preview_timer = QTimer(self)
-        self._preview_timer.setSingleShot(True)
-        self._preview_timer.setInterval(220)
-        self._preview_timer.timeout.connect(self._refresh_preview)
         self.feed_test_finished.connect(self._on_feed_test)
 
         self._build()
@@ -200,9 +172,6 @@ class SettingsDialog(QDialog):
         self.subtitle_label.setStyleSheet("color: #8A93A6; font-size: 12px;")
         title_row.addWidget(self.subtitle_label)
         title_row.addStretch(1)
-        self.active_profile_label = QLabel(self._active_profile_text())
-        self.active_profile_label.setStyleSheet("color: #666;")
-        title_row.addWidget(self.active_profile_label)
         root.addLayout(title_row)
 
         body = QHBoxLayout()
@@ -210,7 +179,7 @@ class SettingsDialog(QDialog):
 
         left_col = QVBoxLayout()
         left_col.setSpacing(8)
-        # 搜索：9 个标签页、22 个分组，靠翻页找项太慢，直接过滤行
+        # 按标签或表单字段筛选设置。
         self.search_box = QLineEdit()
         self.search_box.setObjectName("searchBox")
         self.search_box.setPlaceholderText(tr("settings.search"))
@@ -237,8 +206,6 @@ class SettingsDialog(QDialog):
         # 兼容旧代码里的 self.tabs 调用，全部转发到 nav + stack
         self.tabs = _NavAdapter(self.nav, self.stack, self._on_tab_changed)
 
-        self.preview = PreviewPane(self.cfg, self._loader, self)
-        body.addWidget(self.preview, 0)
         root.addLayout(body, 1)
 
         # 底部按钮
@@ -264,9 +231,6 @@ class SettingsDialog(QDialog):
 
         self._build_tabs()
 
-    def set_stream_width(self, width: int) -> None:
-        self.preview.set_stream_width(width)
-
     def _retranslate_chrome(self) -> None:
         """切换界面语言后刷新窗口框架上的文字（标题、底部按钮）。
 
@@ -276,33 +240,25 @@ class SettingsDialog(QDialog):
         self.setWindowTitle(f"{tr('app.name')} · {tr('settings.title')}")
         self.title_label.setText(f"{tr('app.name')} · {tr('settings.title')}")
         self.subtitle_label.setText(f"by {tr('about.author_value')}")
-        self.active_profile_label.setText(self._active_profile_text())
         self.open_folder_btn.setText(tr("btn.open_folder"))
         self.reset_btn.setText(tr("btn.reset"))
         self.cancel_btn.setText(tr("btn.cancel"))
         self.apply_btn.setText(tr("btn.apply"))
         self.ok_btn.setText(tr("btn.ok"))
         self.search_box.setPlaceholderText(tr("settings.search"))
-        self.preview.retranslate()
-
-    def _active_profile_text(self) -> str:
-        name = self._store.active_profile
-        return f"{tr('pf.current')}：{name}" if name else f"{tr('pf.current')}：—"
 
     def _build_tabs(self) -> None:
         self._current_tab = self.tabs.currentIndex() if self.tabs.count() else 0
         self.tabs.blockSignals(True)
         self.tabs.clear()
         self._add_page(tr("tab.connection"), self._build_connection_tab())
-        self._add_page(tr("tab.appearance"), self._build_appearance_tab())
+        self._add_page(tr("page.presets"), self._build_page_presets())
         self._add_page(tr("tab.window"), self._build_window_tab())
         self._add_page(tr("tab.filter"), self._build_filter_tab())
         self._add_page(tr("tab.hotkey"), self._build_hotkey_tab())
-        self._add_page(tr("tab.profile"), self._build_profile_tab())
         self._add_page(tr("tab.about"), self._build_about_tab())
         self.tabs.setCurrentIndex(min(self._current_tab, self.tabs.count() - 1))
         self.tabs.blockSignals(False)
-        self.active_profile_label.setText(self._active_profile_text())
 
     def _add_page(self, title: str, page: QWidget) -> None:
         self._wire_sections(page)
@@ -364,22 +320,14 @@ class SettingsDialog(QDialog):
         return page, form
 
     def _set(self, section_name: str, attr: str, value: Any) -> None:
-        section = getattr(self.cfg, section_name)
-        setattr(section, attr, value)
         if section_name == "feed" and attr in {"url", "token"}:
+            setattr(self._feed_inputs, attr, value)
             self._feed_draft_edited = True
-            self.cfg.feed.binding_room = ""
             self._render_binding_status()
-            if attr == "token":
-                self.cfg.feed.token_user_supplied = bool(value.strip())
-        self._on_changed()
+            return
+        setattr(getattr(self.cfg, section_name), attr, value)
 
-    def _on_changed(self) -> None:
-        self._profile_dirty = True
-        self._preview_timer.start()
-
-    def _refresh_preview(self) -> None:
-        self.preview.set_config(self.cfg)
+    def _refresh_geometry(self) -> None:
         if hasattr(self, "geometry_label"):
             self.geometry_label.setText(
                 tr(
@@ -441,7 +389,8 @@ class SettingsDialog(QDialog):
         password: bool = False,
         placeholder: str = "",
     ) -> QLineEdit:
-        widget = QLineEdit(str(getattr(getattr(self.cfg, section), attr)))
+        values = self._feed_inputs if section == "feed" else getattr(self.cfg, section)
+        widget = QLineEdit(str(getattr(values, attr)))
         if password:
             widget.setEchoMode(QLineEdit.Password)
         if placeholder:
@@ -556,125 +505,34 @@ class SettingsDialog(QDialog):
         token_edit.textChanged.connect(self._reset_feed_test)
         return page
 
-    def _build_appearance_tab(self) -> QWidget:
+    def _build_page_presets(self) -> QWidget:
         page, form = self._page()
-
-        form.addRow(section_title(tr("appr.font")))
-        font_combo = QComboBox()
-        font_combo.setEditable(True)
-        families = system_fonts()
-        font_combo.addItems(families)
-        if self.cfg.appearance.font_family in families:
-            font_combo.setCurrentText(self.cfg.appearance.font_family)
-        else:
-            font_combo.setCurrentText(self.cfg.appearance.font_family)
-        font_combo.currentTextChanged.connect(
-            lambda text: self._set("appearance", "font_family", str(text))
+        form.addRow(section_title(tr("page.presets")))
+        combo = QComboBox()
+        for preset in list_page_presets(self._store.home):
+            combo.addItem(preset.name, preset.id)
+        combo.setCurrentIndex(combo.findData(self.cfg.ui.page_preset))
+        combo.currentIndexChanged.connect(
+            lambda index: self._set("ui", "page_preset", combo.itemData(index)) if index >= 0 else None
         )
-        form.addRow(tr("appr.font"), font_combo)
-        self._add_int(form, "appearance", "font_size", "appr.font_size", 8, 96, 1, True, " px")
-        self._add_bool(form, "appearance", "pixel_font", "appr.pixel_font")
-        form.addRow("", self._hint(tr("appr.pixel_font_hint")))
-        self._add_int(form, "appearance", "name_font_scale", "appr.name_scale", 40, 150, 1, True, " %")
-        self._add_int(form, "appearance", "trans_font_scale", "appr.trans_scale", 40, 150, 1, True, " %")
-
-        form.addRow(section_title(tr("appr.avatar_size")))
-        self._add_int(form, "appearance", "avatar_size", "appr.avatar_size", 0, 96, 1, True, " px")
-        self._add_bool(form, "appearance", "show_avatar", "appr.show_avatar")
-        self._add_bool(form, "appearance", "show_username", "appr.show_username")
-        self._add_bool(form, "appearance", "show_medal", "appr.show_medal")
-        self._add_bool(form, "appearance", "show_user_level", "appr.show_user_level")
-        self._add_bool(form, "appearance", "show_emotes", "appr.show_emotes")
-        self._add_int(form, "appearance", "medal_scale", "appr.medal_scale", 50, 160, 5, True, " %")
-        self._add_bool(form, "appearance", "guard_effect", "appr.guard_effect")
-        self._add_bool(form, "appearance", "show_time", "appr.show_time")
-
-        form.addRow(section_title(tr("appr.colors")))
-        for attr, key in (
-            ("text_color", "appr.text_color"),
-            ("name_color", "appr.name_color"),
-            ("trans_color", "appr.trans_color"),
-            ("gift_color", "appr.gift_color"),
-            ("sc_color", "appr.sc_color"),
-            ("guard_color", "appr.guard_color"),
-            ("medal_color", "appr.medal_color"),
-        ):
-            self._add_color(form, "appearance", attr, key)
-
-        form.addRow(section_title(tr("appr.outline")))
-        self._add_bool(form, "appearance", "outline_enabled", "appr.outline_enabled")
-        self._add_color(form, "appearance", "outline_color", "appr.outline_color")
-        self._add_int(form, "appearance", "outline_width", "appr.outline_width", 0, 10, 1, True, " px")
-
-        form.addRow(section_title(tr("appr.shadow")))
-        self._add_bool(form, "appearance", "shadow_enabled", "appr.shadow_enabled")
-        self._add_int(form, "appearance", "shadow_offset", "appr.shadow_offset", 0, 12, 1, True, " px")
-        self._add_int(form, "appearance", "shadow_alpha", "appr.shadow_alpha", 0, 255, 5, True)
-
-        form.addRow(section_title(tr("appr.bg")))
-        self._add_bool(form, "appearance", "bg_enabled", "appr.bg_enabled")
-        self._add_color(form, "appearance", "bg_color", "appr.bg_color")
-        self._add_int(form, "appearance", "bg_opacity", "appr.bg_opacity", 0, 100, 1, True, " %")
-        self._add_combo(
-            form,
-            "appearance",
-            "paid_style",
-            "appr.paid_style",
-            [
-                (PAID_STYLE_GLOW, tr("paid_style.glow")),
-                (PAID_STYLE_CARD, tr("paid_style.card")),
-                (PAID_STYLE_GLASS, tr("paid_style.glass")),
-                (PAID_STYLE_BAR, tr("paid_style.bar")),
-                (PAID_STYLE_CLASSIC, tr("paid_style.classic")),
-            ],
-        )
-        self._add_bool(form, "appearance", "paid_entry_effect", "appr.paid_entry_effect")
-        self._add_int(
-            form, "appearance", "paid_bg_opacity", "appr.paid_bg_opacity", 0, 100, 1, True, " %"
-        )
-        self._add_int(form, "appearance", "item_radius", "appr.radius", 0, 40, 1, True, " px")
-        form.addRow(section_title(tr("appr.bubble_section")))
-        self._add_bool(form, "appearance", "bubble_enabled", "appr.bubble")
-        self._add_combo(
-            form,
-            "appearance",
-            "bubble_style",
-            "appr.bubble_style",
-            [
-                (BUBBLE_STYLE_SWOOSH, tr("bubble_style.swoosh")),
-                (BUBBLE_STYLE_TUCK, tr("bubble_style.tuck")),
-                (BUBBLE_STYLE_NEKO, tr("bubble_style.neko")),
-                (BUBBLE_STYLE_STICKER, tr("bubble_style.sticker")),
-                (BUBBLE_STYLE_PX_FRAME, tr("bubble_style.px_frame")),
-                (BUBBLE_STYLE_PX_DOTTED, tr("bubble_style.px_dotted")),
-                (BUBBLE_STYLE_PX_CAPSULE, tr("bubble_style.px_capsule")),
-                (BUBBLE_STYLE_PX_TITLE, tr("bubble_style.px_title")),
-                (BUBBLE_STYLE_PX_DARK, tr("bubble_style.px_dark")),
-                (BUBBLE_STYLE_PX_TAG, tr("bubble_style.px_tag")),
-                (BUBBLE_STYLE_PX_BLUE, tr("bubble_style.px_blue")),
-                (BUBBLE_STYLE_PX_BLUE_TAG, tr("bubble_style.px_blue_tag")),
-            ],
-        )
-        self._add_color(form, "appearance", "bubble_color", "appr.bubble_color")
-        self._add_color(form, "appearance", "bubble_color_captain", "appr.bubble_color_captain")
-        self._add_color(form, "appearance", "bubble_color_admiral", "appr.bubble_color_admiral")
-        self._add_color(form, "appearance", "bubble_color_governor", "appr.bubble_color_governor")
-        self._add_int(form, "appearance", "bubble_opacity", "appr.bubble_opacity", 0, 100, 1, True, " %")
-        self._add_int(form, "appearance", "bubble_radius", "appr.bubble_radius", 0, 30, 1, True, " px")
-        self._add_bool(form, "appearance", "bubble_tail", "appr.bubble_tail")
-
-        form.addRow(section_title(tr("appr.spacing")))
-        self._add_int(form, "appearance", "item_padding", "appr.padding", 0, 40, 1, True, " px")
-        self._add_int(form, "appearance", "item_spacing", "appr.spacing", 0, 40, 1, True, " px")
-        self._add_int(form, "appearance", "line_spacing", "appr.line_spacing", 0, 30, 1, True, " px")
-        self._add_int(form, "appearance", "content_margin", "appr.margin", 0, 80, 1, True, " px")
-        self._add_int(form, "appearance", "max_items", "appr.max_items", 1, 60, 1, True)
-        self._add_int(form, "appearance", "scroll_speed", "appr.scroll_speed", 30, 1200, 10, True)
-        self._add_bool(form, "appearance", "animate", "appr.animate")
-        self._add_bool(form, "appearance", "wheel_history", "appr.wheel_history")
-        self._add_bool(form, "appearance", "fade_top", "appr.fade_top")
-        self._add_bool(form, "appearance", "align_right", "appr.align_right")
+        form.addRow(tr("page.active"), combo)
+        self._add_int(form, "ui", "page_zoom", "page.zoom", 25, 300, 5, True, " %")
+        button = QPushButton(tr("page.import"))
+        button.clicked.connect(lambda: self._import_page(combo))
+        form.addRow("", button)
         return page
+
+    def _import_page(self, combo: QComboBox) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, tr("page.import"), "", "ZIP (*.zip)")
+        if not path:
+            return
+        try:
+            preset = import_page_preset(Path(path), self._store.home)
+        except (ValueError, OSError) as error:
+            QMessageBox.warning(self, tr("page.import"), str(error))
+            return
+        combo.addItem(preset.name, preset.id)
+        combo.setCurrentIndex(combo.count() - 1)
 
     def _build_window_tab(self) -> QWidget:
         page, form = self._page()
@@ -753,57 +611,6 @@ class SettingsDialog(QDialog):
             )
             form.addRow(tr(key), widget)
         form.addRow("", self._hint(tr("hk.note")))
-        return page
-
-    def _build_profile_tab(self) -> QWidget:
-        page, form = self._page()
-        form.addRow(section_title(tr("tab.profile")))
-        self.profile_combo = QComboBox()
-        self.profile_combo.addItems(self._store.profile_names())
-        form.addRow(tr("pf.list"), self.profile_combo)
-
-        self.profile_name_edit = QLineEdit()
-        self.profile_name_edit.setPlaceholderText(tr("pf.name"))
-        form.addRow(tr("pf.name"), self.profile_name_edit)
-
-        row = QHBoxLayout()
-        save_btn = QPushButton(tr("pf.save_as"))
-        save_btn.clicked.connect(self._save_profile)
-        load_btn = QPushButton(tr("pf.load"))
-        load_btn.clicked.connect(self._load_profile)
-        delete_btn = QPushButton(tr("btn.delete"))
-        delete_btn.clicked.connect(self._delete_profile)
-        rename_btn = QPushButton(tr("btn.rename"))
-        rename_btn.clicked.connect(self._rename_profile)
-        for button in (save_btn, load_btn, rename_btn, delete_btn):
-            row.addWidget(button)
-        row.addStretch(1)
-        holder = QWidget()
-        holder.setLayout(row)
-        form.addRow("", holder)
-
-        self.profile_status = QLabel("")
-        self.profile_status.setStyleSheet("color: #2F6F4F;")
-        form.addRow("", self.profile_status)
-        form.addRow("", self._hint(tr("pf.hint")))
-
-        # 预设文件：给别人用 / 用别人的，只带外观与窗口尺寸
-        form.addRow(section_title(tr("pf.preset")))
-        preset_row = QHBoxLayout()
-        export_btn = QPushButton(tr("pf.export_preset"))
-        export_btn.clicked.connect(self._export_preset)
-        import_btn = QPushButton(tr("pf.import_preset"))
-        import_btn.clicked.connect(self._import_preset)
-        preset_row.addWidget(export_btn)
-        preset_row.addWidget(import_btn)
-        preset_row.addStretch(1)
-        preset_holder = QWidget()
-        preset_holder.setLayout(preset_row)
-        form.addRow("", preset_holder)
-        self.preset_status = QLabel("")
-        self.preset_status.setStyleSheet("color: #2F6F4F;")
-        form.addRow("", self.preset_status)
-        form.addRow("", self._hint(tr("pf.preset_hint")))
         return page
 
     def _build_about_tab(self) -> QWidget:
@@ -886,8 +693,11 @@ class SettingsDialog(QDialog):
         self._render_binding_status()
 
     def _update_transport_hint(self) -> None:
-        url = self.cfg.feed.url.strip().lower()
-        key = "binding.plaintext" if url.startswith(("ws://", "http://")) else "binding.hint"
+        try:
+            endpoint = dmj_events_url(self._feed_inputs.url)
+        except DmjFeedError:
+            endpoint = ""
+        key = "binding.plaintext" if endpoint.startswith("ws://") else "binding.hint"
         self.binding_transport_label.setText(tr(key))
 
     def _request_binding(self, create: bool) -> None:
@@ -902,14 +712,17 @@ class SettingsDialog(QDialog):
             self.binding_status_label.setText(tr("binding.invalid_anchor"))
             self.binding_anchor_edit.setFocus()
             return
-        if not self.cfg.feed.url.strip():
+        url = self._feed_inputs.url.strip()
+        try:
+            dmj_events_url(url)
+        except DmjFeedError:
             self.binding_status_label.setText(tr("binding.invalid_url"))
             self._dmj_url_edit.setFocus()
             return
         self.binding_anchor_edit.clear()
         self._feed_draft_edited = False
         self._binding_room_edited = False
-        self.binding_requested.emit(self.cfg.feed.url.strip(), room, anchor)
+        self.binding_requested.emit(url, room, anchor)
 
     def set_binding_status(self, state: str, room_id: str = "", application_id: str = "") -> None:
         self._binding_state = state, room_id, application_id
@@ -927,7 +740,8 @@ class SettingsDialog(QDialog):
             text += "\n" + tr("binding.application_id", id=application_id)
         self.binding_status_label.setText(text)
         busy = state in {"submitting", "checking"}
-        same_room = self._binding_room_draft == room_id and self.cfg.feed.binding_room == room_id
+        same_room = (self._binding_room_draft == room_id == self.cfg.feed.binding_room
+                     and self._feed_inputs.url.strip() == self.cfg.feed.url.strip())
         self.binding_apply_btn.setEnabled(not busy and not (
             same_room and state in {"pending", "waiting", "ready"}
         ))
@@ -936,11 +750,9 @@ class SettingsDialog(QDialog):
     def sync_binding_feed(self, feed: ExternalFeedConfig) -> None:
         # 防止仍然打开的设置草稿在“应用”时还原旧连接。
         # 异步申请返回时，用户可能已在准备另一个连接；保留新草稿。
+        self.cfg.feed = replace(feed)
         if not feed.binding_room or not self._feed_draft_edited:
-            self.cfg.feed.url = feed.url
-            self.cfg.feed.binding_room = feed.binding_room
-            self.cfg.feed.token = feed.token
-            self.cfg.feed.token_user_supplied = feed.token_user_supplied
+            self._feed_inputs = replace(feed)
             for widget, value in ((self._dmj_url_edit, feed.url), (self._dmj_token_edit, feed.token)):
                 previous = widget.blockSignals(True)
                 widget.setText(value)
@@ -954,7 +766,7 @@ class SettingsDialog(QDialog):
         self._reset_feed_test()
 
     def _feed_draft(self) -> tuple[str, str]:
-        return self.cfg.feed.url.strip(), self.cfg.feed.token.strip()
+        return self._feed_inputs.url.strip(), self._feed_inputs.token.strip()
 
     def set_dmj_status(self, text: str, active_feed: tuple[str, str]) -> None:
         self._dmj_status_text = text
@@ -1012,7 +824,6 @@ class SettingsDialog(QDialog):
             )
             return
         self.feed_test_label.clear()
-        self.cfg.feed.binding_room = ""
         self.feed_applied.emit(url, token)
 
     def show_feed_save_error(self) -> None:
@@ -1058,7 +869,7 @@ class SettingsDialog(QDialog):
         self.cfg.window.y = -1
         self.cfg.window.width = 560
         self.cfg.window.height = 760
-        self._refresh_preview()
+        self._refresh_geometry()
 
     def _reset_defaults(self) -> None:
         answer = QMessageBox.question(self, tr("msg.info_title"), tr("btn.reset") + "?")
@@ -1070,7 +881,7 @@ class SettingsDialog(QDialog):
         self.cfg.ui.language = keep_lang
         self.cfg.feed = keep_feed
         self._build_tabs()
-        self._refresh_preview()
+        self._refresh_geometry()
 
     def _open_folder(self) -> None:
         path = str(app_home())
@@ -1083,119 +894,6 @@ class SettingsDialog(QDialog):
                 subprocess.Popen(["xdg-open", path])
         except Exception:  # noqa: BLE001
             pass
-
-    # ---------------- 方案 ----------------
-    def _selected_profile(self) -> str:
-        if self.profile_combo.count() == 0:
-            return ""
-        return self.profile_combo.currentText()
-
-    def _save_profile(self) -> None:
-        name = self.profile_name_edit.text().strip() or self._selected_profile()
-        if not name:
-            self.profile_status.setText(tr("pf.need_name"))
-            return
-        self._store.save_profile(name, self.cfg)
-        self._refresh_profile_combo(name)
-        self.profile_status.setText(tr("pf.saved", name=name))
-        self.active_profile_label.setText(self._active_profile_text())
-
-    def _load_profile(self) -> None:
-        name = self._selected_profile()
-        if not name:
-            self.profile_status.setText(tr("msg.no_selection"))
-            return
-        loaded = self._store.load_profile(name)
-        if loaded is None:
-            return
-        loaded.feed = self.cfg.feed
-        self.cfg = loaded
-        self._build_tabs()
-        self._refresh_preview()
-        self.profile_status.setText(tr("pf.loaded", name=name))
-        self.active_profile_label.setText(self._active_profile_text())
-
-    def _delete_profile(self) -> None:
-        name = self._selected_profile()
-        if not name:
-            return
-        answer = QMessageBox.question(
-            self, tr("msg.info_title"), tr("msg.confirm_delete", name=name)
-        )
-        if answer != QMessageBox.Yes:
-            return
-        self._store.delete_profile(name)
-        self._refresh_profile_combo()
-        self.profile_status.setText(tr("pf.deleted", name=name))
-        self.active_profile_label.setText(self._active_profile_text())
-
-    def _rename_profile(self) -> None:
-        old = self._selected_profile()
-        new = self.profile_name_edit.text().strip()
-        if not old or not new:
-            return
-        if self._store.rename_profile(old, new):
-            self._refresh_profile_combo(new)
-            self.profile_status.setText(tr("pf.saved", name=new))
-        else:
-            self.profile_status.setText(tr("pf.exists"))
-
-    # ---------------- 预设文件 ----------------
-    def _export_preset(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            tr("pf.export_preset"),
-            str(Path.home() / "milky-preset.json"),
-            tr("pf.preset_filter"),
-        )
-        if not path:
-            return
-        try:
-            text = json.dumps(preset_payload(self.cfg), ensure_ascii=False, indent=2)
-            Path(path).write_text(text, encoding="utf-8")
-        except OSError as exc:
-            QMessageBox.warning(self, tr("msg.info_title"), str(exc))
-            return
-        self.preset_status.setText(tr("pf.exported", path=Path(path).name))
-
-    def _import_preset(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
-            self, tr("pf.import_preset"), str(Path.home()), tr("pf.preset_filter")
-        )
-        if not path:
-            return
-        try:
-            data = json.loads(Path(path).read_text(encoding="utf-8"))
-            count, skipped = apply_preset(self.cfg, data)
-        except (OSError, json.JSONDecodeError) as exc:
-            QMessageBox.warning(
-                self, tr("msg.info_title"), tr("pf.import_failed", error=str(exc))
-            )
-            return
-        except ValueError as exc:
-            key = f"preset.err.{exc}"
-            reason = tr(key)
-            QMessageBox.warning(
-                self,
-                tr("msg.info_title"),
-                tr("pf.import_failed", error=reason if reason != key else str(exc)),
-            )
-            return
-        # 数值全部换掉后重建表单，让每一条控件都显示新值
-        self._build_tabs()
-        self._refresh_preview()
-        self.preset_status.setText(
-            tr("pf.imported", count=count, skipped=len(skipped))
-        )
-
-    def _refresh_profile_combo(self, select: str = "") -> None:
-        names = self._store.profile_names()
-        self.profile_combo.clear()
-        self.profile_combo.addItems(names)
-        if select and select in names:
-            self.profile_combo.setCurrentText(select)
-        elif self._store.active_profile in names:
-            self.profile_combo.setCurrentText(self._store.active_profile)
 
     # ---------------- 应用 ----------------
     def _ok_clicked(self) -> None:
@@ -1292,5 +990,3 @@ class SettingsDialog(QDialog):
 
     def _on_tab_changed(self, index: int) -> None:
         self._current_tab = index
-        if index == 1:
-            self._refresh_preview()

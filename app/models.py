@@ -37,9 +37,17 @@ class Emote:
 
 
 @dataclass(frozen=True)
+class DmjPageEvent:
+    """未转换成旧界面消息的 DMJ 业务帧。"""
+
+    frame: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class SuperChatDeletion:
     instance_id: str
     sc_ids: tuple[str, ...]
+    frame: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
 
 @dataclass

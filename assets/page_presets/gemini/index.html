@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>B站游戏主播专属弹幕姬 | BiliBili Gaming HUD Overlay</title>
+  <link href="utilities.css" rel="stylesheet" />
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & GLOBAL BASE
+       ========================================================================== */
+    :root {
+      --dm-width: 430px;
+      --dm-scale: 1;
+      --dm-opacity: 0.84;
+      --dm-accent: #00F0FF;
+      --dm-accent-2: #FF2A85;
+      --dm-amber: #FFB800;
+      --dm-font-main: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --dm-font-hud: 'Orbitron', 'Rajdhani', 'Consolas', monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--dm-font-main);
+      background-color: #060912;
+      color: #f8fafc;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom Scrollbars for Workbench Sidebar */
+    .wb-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+    .wb-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    .wb-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 4px; }
+    .wb-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.75); }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* ==========================================================================
+       2. PREVIEW STAGE BACKGROUNDS
+       ========================================================================== */
+    .stage-bg-checker {
+      background-color: #1e293b;
+      background-image:
+        linear-gradient(45deg, #334155 25%, transparent 25%),
+        linear-gradient(-45deg, #334155 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #334155 75%),
+        linear-gradient(-45deg, transparent 75%, #334155 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+    .stage-bg-black { background-color: #000000; }
+    .stage-bg-chroma { background-color: #00FF00; }
+
+    /* ==========================================================================
+       3. PURE / OBS / CLIENT EMBED MODE (?obs=1 or ?pure=1)
+       ========================================================================== */
+    html.pure-mode,
+    html.pure-mode body {
+      background: transparent !important;
+      background-color: rgba(0, 0, 0, 0) !important;
+    }
+    html.pure-mode #workbench-sidebar,
+    html.pure-mode #stage-toolbar,
+    html.pure-mode #game-sim-canvas,
+    html.pure-mode #sidebar-open-btn {
+      display: none !important;
+    }
+    html.pure-mode #preview-stage {
+      background: transparent !important;
+    }
+    html.pure-mode #widget-mount {
+      padding: 8px !important;
+    }
+    html.pure-mode #danmaku-hud {
+      max-height: 100vh !important;
+    }
+    /* Subtle exit bar only when hovered in top-right (if entered interactively) */
+    #pure-exit-pill {
+      display: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    html.pure-mode.interactive-pure #pure-exit-pill {
+      display: flex;
+    }
+    html.pure-mode.interactive-pure #pure-exit-pill:hover {
+      opacity: 1;
+    }
+
+    /* ==========================================================================
+       4. DANMAKU HUD CORE LAYOUT & ANTI-INTERFERENCE TEXT LEGIBILITY
+       ========================================================================== */
+    #danmaku-hud {
+      width: var(--dm-width);
+      max-width: 100%;
+      height: 100%;
+      max-height: calc(100vh - 76px);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      z-index: 20;
+      user-select: none;
+      transition: width 0.2s ease;
+    }
+
+    #danmaku-hud.align-full {
+      width: 100% !important;
+    }
+
+    /* Multi-layer anti-interference stroke/shadow for complex bright/dark games */
+    .hud-legible {
+      text-shadow:
+        0 1px 2px rgba(0, 0, 0, 0.96),
+        0 0 6px rgba(0, 0, 0, 0.85),
+        1px 0 1px rgba(0, 0, 0, 0.7),
+        -1px 0 1px rgba(0, 0, 0, 0.7);
+    }
+
+    .dm-stream {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 7px;
+      padding: 16px 4px 6px 4px;
+      /* Top fade-out mask to blend seamlessly into game screen */
+      mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.65) 6%, #000 14%, #000 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.65) 6%, #000 14%, #000 100%);
+    }
+
+    .dm-msg-body {
+      font-size: calc(14px * var(--dm-scale));
+      line-height: 1.42;
+      word-break: break-word;
+    }
+    .dm-user-name {
+      font-size: calc(12.5px * var(--dm-scale));
+    }
+
+    /* ==========================================================================
+       5. THEME 1: CYBER (赛博战术 HUD)
+       ========================================================================== */
+    .theme-cyber {
+      --dm-accent: #00F0FF;
+      --dm-accent-2: #FF2A85;
+      --dm-amber: #FFB800;
+      --dm-font-hud: 'Orbitron', 'Rajdhani', monospace;
+    }
+
+    .theme-cyber .hud-topbar {
+      background: linear-gradient(135deg, rgba(8, 15, 30, calc(var(--dm-opacity) + 0.06)), rgba(4, 9, 20, calc(var(--dm-opacity) + 0.06)));
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(0, 240, 255, 0.45);
+      clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+      box-shadow: inset 0 0 22px rgba(0, 240, 255, 0.12), 0 6px 20px rgba(0, 0, 0, 0.6);
+      position: relative;
+      overflow: hidden;
+    }
+    .theme-cyber .hud-topbar::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 240, 255, 0.04) 0px,
+        rgba(0, 240, 255, 0.04) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    .theme-cyber .dm-card {
+      background: linear-gradient(125deg, rgba(11, 20, 38, var(--dm-opacity)), rgba(6, 11, 22, var(--dm-opacity)));
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(255, 255, 255, 0.11);
+      border-right: 1px solid rgba(0, 240, 255, 0.22);
+      border-bottom: 1px solid rgba(0, 240, 255, 0.18);
+      border-left: 3.5px solid var(--card-accent, #00F0FF);
+      clip-path: polygon(0 0, calc(100% - 11px) 0, 100% 11px, 100% 100%, 0 100%);
+      box-shadow:
+        inset 4px 0 12px -4px var(--card-glow, rgba(0, 240, 255, 0.4)),
+        0 4px 16px rgba(0, 0, 0, 0.55);
+      position: relative;
+      overflow: hidden;
+      will-change: transform, opacity;
+      animation: cyberCardIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    /* Tactical chamfer corner triangle */
+    .theme-cyber .dm-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 12px;
+      height: 12px;
+      background: linear-gradient(225deg, var(--card-accent, #00F0FF) 46%, transparent 48%);
+      opacity: 0.78;
+      pointer-events: none;
+    }
+    /* Entry highlight sweep */
+    .theme-cyber .dm-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.18) 50%, transparent 70%);
+      transform: translateX(-120%);
+      animation: entryFlashSweep 0.65s ease-out forwards;
+      pointer-events: none;
+    }
+
+    .theme-cyber .dm-card.is-vip {
+      border-top-color: var(--card-accent);
+      border-right-color: var(--card-accent);
+      box-shadow:
+        inset 0 0 16px var(--card-glow, rgba(0, 240, 255, 0.28)),
+        0 4px 18px rgba(0, 0, 0, 0.65);
+    }
+
+    .theme-cyber .dm-avatar {
+      clip-path: polygon(22% 0%, 100% 0%, 100% 78%, 78% 100%, 0% 100%, 0% 22%);
+      border: 1.5px solid var(--card-accent, #00F0FF);
+    }
+
+    .theme-cyber .dm-medal {
+      clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+    }
+
+    .theme-cyber .hud-enter-bar {
+      background: rgba(7, 13, 26, calc(var(--dm-opacity) * 0.92));
+      backdrop-filter: blur(6px);
+      border-left: 2.5px solid #00F0FF;
+      border-top: 1px solid rgba(0, 240, 255, 0.25);
+      border-right: 1px solid rgba(0, 240, 255, 0.15);
+      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%);
+    }
+
+    /* ==========================================================================
+       6. THEME 2: FANTASY (暗黑史诗奇幻 - 黑神话 / 魂系 / MMORPG)
+       ========================================================================== */
+    .theme-fantasy {
+      --dm-accent: #E2B75B;
+      --dm-accent-2: #D93829;
+      --dm-amber: #F59E0B;
+      --dm-font-hud: 'Cinzel', 'Noto Sans SC', serif;
+    }
+
+    .theme-fantasy .hud-topbar {
+      background: linear-gradient(180deg, rgba(24, 18, 22, calc(var(--dm-opacity) + 0.08)), rgba(11, 8, 12, calc(var(--dm-opacity) + 0.08)));
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(226, 183, 91, 0.65);
+      box-shadow:
+        inset 0 0 0 2px rgba(10, 7, 10, 0.9),
+        inset 0 0 0 3px rgba(226, 183, 91, 0.22),
+        inset 0 0 22px rgba(226, 183, 91, 0.12),
+        0 8px 24px rgba(0, 0, 0, 0.8);
+      position: relative;
+    }
+    .theme-fantasy .hud-topbar::before,
+    .theme-fantasy .hud-topbar::after {
+      content: '◆';
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #E2B75B;
+      font-size: 9px;
+      text-shadow: 0 0 8px rgba(226, 183, 91, 0.8);
+      pointer-events: none;
+    }
+    .theme-fantasy .hud-topbar::before { left: 4px; }
+    .theme-fantasy .hud-topbar::after { right: 4px; }
+
+    .theme-fantasy .dm-card {
+      background: linear-gradient(95deg, rgba(22, 16, 20, var(--dm-opacity)), rgba(11, 9, 14, var(--dm-opacity)));
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(226, 183, 91, 0.38);
+      border-left: 3.5px solid var(--card-accent, #E2B75B);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 228, 158, 0.16),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.6),
+        0 5px 18px rgba(0, 0, 0, 0.72);
+      position: relative;
+      overflow: hidden;
+      will-change: transform, opacity;
+      animation: fantasyCardIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    /* Subtle embossed gold corner ornament */
+    .theme-fantasy .dm-card::before {
+      content: '✦';
+      position: absolute;
+      top: 2px;
+      right: 5px;
+      font-size: 9px;
+      color: var(--card-accent, #E2B75B);
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .theme-fantasy .dm-card.is-vip {
+      border-color: var(--card-accent);
+      box-shadow:
+        inset 0 0 18px var(--card-glow, rgba(226, 183, 91, 0.25)),
+        0 6px 20px rgba(0, 0, 0, 0.8);
+    }
+
+    .theme-fantasy .dm-avatar {
+      border-radius: 50%;
+      border: 1.5px solid var(--card-accent, #E2B75B);
+      box-shadow: 0 0 8px rgba(226, 183, 91, 0.38);
+    }
+
+    .theme-fantasy .dm-medal {
+      border: 1px solid rgba(226, 183, 91, 0.55);
+      border-radius: 2px;
+    }
+
+    .theme-fantasy .hud-enter-bar {
+      background: linear-gradient(90deg, rgba(18, 12, 16, 0.9), rgba(10, 8, 12, 0.86));
+      border-top: 1px solid rgba(226, 183, 91, 0.45);
+      border-bottom: 1px solid rgba(226, 183, 91, 0.45);
+      border-left: 2px solid #E2B75B;
+    }
+
+    /* ==========================================================================
+       7. THEME 3: PIXEL (像素复古街机 - 16-bit RPG)
+       ========================================================================== */
+    .theme-pixel {
+      --dm-accent: #38BDF8;
+      --dm-accent-2: #F43F5E;
+      --dm-amber: #FACC15;
+      --dm-font-hud: 'Press Start 2P', monospace;
+    }
+
+    .theme-pixel .hud-topbar {
+      background: rgba(16, 20, 48, calc(var(--dm-opacity) + 0.1));
+      border: 3px solid #F8FAFC;
+      border-radius: 0;
+      box-shadow:
+        inset 0 0 0 3px #3B82F6,
+        4px 4px 0px #020617;
+      position: relative;
+    }
+
+    .theme-pixel .dm-card {
+      background: rgba(18, 23, 54, calc(var(--dm-opacity) + 0.08));
+      border: 2px solid #F1F5F9;
+      border-radius: 0;
+      box-shadow:
+        inset 4px 0 0 0 var(--card-accent, #38BDF8),
+        inset 0 0 0 2px #1E293B,
+        4px 4px 0px rgba(2, 6, 23, 0.92);
+      position: relative;
+      will-change: transform, opacity;
+      animation: pixelCardIn 0.22s steps(4, end) forwards;
+    }
+    .theme-pixel .dm-card.is-vip {
+      border-color: var(--card-accent);
+      box-shadow:
+        inset 4px 0 0 0 var(--card-accent),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.25),
+        4px 4px 0px #000000;
+    }
+
+    .theme-pixel .dm-avatar {
+      border-radius: 0;
+      border: 2px solid var(--card-accent, #FACC15);
+      image-rendering: pixelated;
+      box-shadow: 2px 2px 0 #000;
+    }
+
+    .theme-pixel .dm-medal {
+      border-radius: 0;
+      border: 1px solid #FFFFFF;
+      box-shadow: 2px 2px 0 #000;
+    }
+
+    .theme-pixel .hud-enter-bar {
+      background: rgba(14, 18, 42, 0.95);
+      border: 2px solid #CBD5E1;
+      border-radius: 0;
+      box-shadow: 3px 3px 0 #000;
+    }
+
+    /* ==========================================================================
+       8. SPECIAL CARDS: GIFT COMBO, SC, GUARD BANNER, EMOTES
+       ========================================================================== */
+    .dm-sc-card {
+      border-width: 1.5px !important;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7) !important;
+    }
+
+    .dm-gift-card.is-high-value::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 55%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 235, 140, 0.34), transparent);
+      transform: skewX(-24deg);
+      animation: continuousSheen 2.6s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .dm-guard-card::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 65%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+      transform: skewX(-22deg);
+      animation: continuousSheen 2.4s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .combo-pop {
+      display: inline-flex;
+      align-items: baseline;
+      animation: comboBounce 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    /* Inline Emotes */
+    .dm-emote-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 0px 5px;
+      margin: 0 2px;
+      border-radius: 4px;
+      font-size: 0.8em;
+      font-weight: 800;
+      vertical-align: middle;
+      line-height: 1.45;
+      letter-spacing: 0.02em;
+    }
+    .dm-emote-img {
+      display: inline-block;
+      height: 1.55em;
+      width: auto;
+      vertical-align: -0.35em;
+      margin: 0 2px;
+      object-fit: contain;
+    }
+
+    /* Enter Ticker Swap Animation */
+    .ticker-swap {
+      animation: tickerSlide 0.3s ease-out;
+    }
+
+    /* Medal Radiant Level 31+ */
+    .medal-radiant {
+      box-shadow: 0 0 8px rgba(251, 146, 60, 0.7);
+    }
+
+    /* ==========================================================================
+       9. KEYFRAMES
+       ========================================================================== */
+    @keyframes cyberCardIn {
+      0% { opacity: 0; transform: translate3d(-24px, 0, 0) skewX(-5deg); filter: brightness(1.45); }
+      70% { opacity: 1; transform: translate3d(2px, 0, 0) skewX(1deg); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) skewX(0); filter: brightness(1); }
+    }
+    @keyframes fantasyCardIn {
+      0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); filter: brightness(1.25); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+    }
+    @keyframes pixelCardIn {
+      0% { opacity: 0; transform: translate3d(0, 10px, 0); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    @keyframes entryFlashSweep {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(130%); }
+    }
+    @keyframes continuousSheen {
+      0% { left: -90%; }
+      48%, 100% { left: 160%; }
+    }
+    @keyframes comboBounce {
+      0% { transform: scale(1.75) rotate(-4deg); }
+      60% { transform: scale(0.92) rotate(2deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+    @keyframes tickerSlide {
+      0% { opacity: 0; transform: translateY(6px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+    .animate-live-dot { animation: livePulse 1.4s ease-in-out infinite; }
+
+    .dm-stream { min-height:0; justify-content:flex-start; }
+    .dm-card.dmj-quiet, .dm-card.dmj-quiet::after, .dmj-quiet .combo-pop { animation:none !important; }
+    .dm-stream > :first-child { margin-top:auto; }
+    .dm-host-translation { margin-top:.35em; color:#b3f2fc; font-size:.91em; }
+    .theme-fantasy .dm-host-translation { color:#f5d690; }
+    .theme-pixel .dm-host-translation { color:#b4eaff; }
+    .dm-host-emote { max-width:6em; max-height:3em; vertical-align:middle; }
+    .dm-host-gift-icon { width:1.75rem; height:1.75rem; object-fit:contain; }
+    #preview-stage, #workbench-sidebar, #widget-mount { min-width:0; min-height:0; }
+    #workbench-sidebar { width:min(340px,94vw); }
+    #hud-source-info { overflow-wrap:anywhere; }
+    [hidden] { display:none !important; }
+    @media(max-width:760px) {
+      #workbench-sidebar { position:absolute; inset:0 0 0 auto; }
+      #widget-mount { padding:6px; }
+      #stage-toolbar { padding:5px 8px; }
+    }
+    @media(prefers-reduced-motion:reduce) {
+      *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+    }
+  </style>
+</head>
+<body class="flex h-screen w-screen overflow-hidden">
+
+  <!-- Toast Notification Container (No alert() ever used) -->
+  <div id="toast-root" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- Pure Mode Interactive Exit Pill (Only appears on hover in top-right if user clicked Pure Mode) -->
+  <div id="pure-exit-pill" class="fixed top-2 right-2 z-50 items-center gap-2 bg-slate-900/90 border border-cyan-400/50 px-3 py-1.5 rounded-lg shadow-2xl text-xs text-cyan-200 backdrop-blur">
+    <span>OBS / 客户端纯净模式</span>
+    <button onclick="setPureMode(false)" class="px-2 py-0.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black cursor-pointer transition">
+      返回工作台
+    </button>
+  </div>
+
+  <!-- ========================================================================
+       LEFT / MAIN PREVIEW STAGE
+       ======================================================================== -->
+  <main id="preview-stage" class="relative flex-1 h-full flex flex-col overflow-hidden bg-slate-950 transition-colors">
+    <!-- Dynamic Game Footage Simulation Canvas (bright/dark alternating stress test) -->
+    <canvas id="game-sim-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
+
+    <!-- Workbench Top Toolbar -->
+    <header id="stage-toolbar" class="relative z-30 flex flex-wrap items-center justify-between gap-2 px-4 py-2 bg-slate-900/85 border-b border-slate-700/60 backdrop-blur-md">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#00F0FF] animate-pulse"></span>
+          <span class="text-sm font-black tracking-wide text-white">B站游戏弹幕姬</span>
+          <span class="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono">HUD ENGINE v3.0</span>
+        </div>
+
+        <!-- Quick Background Pills -->
+        <div class="hidden md:flex items-center bg-slate-800/90 p-0.5 rounded-lg border border-slate-700 text-[11px]">
+          <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 cursor-pointer">动态游戏模拟</button>
+          <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">OBS 透明棋盘</button>
+          <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">纯黑</button>
+          <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">绿幕</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="setPureMode(true, true)" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 text-xs font-black shadow-lg shadow-cyan-500/20 cursor-pointer transition">
+          进入纯净模式
+        </button>
+        <button id="sidebar-open-btn" onclick="toggleSidebar(true)" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold cursor-pointer transition">
+          ◀ 展开工作台
+        </button>
+      </div>
+    </header>
+
+    <!-- Danmaku HUD Mount Area -->
+    <div id="widget-mount" class="relative z-20 flex-1 flex items-end justify-start p-4 md:p-6 overflow-hidden">
+
+      <!-- ====================================================================
+           THE PRODUCTION DANMAKU HUD OVERLAY
+           ==================================================================== -->
+      <section id="danmaku-hud" class="theme-cyber">
+
+        <!-- LAYER 1: TOP TACTICAL STATUS BAR -->
+        <div id="hud-topbar" class="hud-topbar px-3 py-2 mb-1.5 shrink-0">
+          <div class="flex items-center justify-between gap-2 relative z-10">
+            <!-- Left: LIVE + Connection Status -->
+            <div class="flex items-center gap-2 min-w-0">
+              <span id="hud-live-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/55 text-[10px] font-black tracking-wider text-rose-400 shrink-0" style="font-family: var(--dm-font-hud);">
+                <span id="hud-live-dot" class="w-1.5 h-1.5 rounded-full bg-rose-500 "></span>
+                <span id="hud-live-text">直播状态未知</span>
+              </span>
+
+              <!-- Connection LED -->
+              <span id="hud-conn-pill" class="inline-flex items-center gap-1 text-[10px] font-bold tracking-wider text-cyan-300 truncate" style="font-family: var(--dm-font-hud);">
+                <span id="hud-conn-dot" class="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"></span>
+                <span id="hud-conn-label">等待连接</span>
+              </span>
+            </div>
+
+            <!-- Right: Online/Popularity + DPM -->
+            <div class="flex items-center gap-2.5 text-[11px] font-bold shrink-0" style="font-family: var(--dm-font-hud);">
+              <!-- Online / Popularity -->
+              
+
+              <!-- DPM + Mini Energy Bar -->
+              <div class="flex items-center gap-1.5 text-amber-300" title="实时弹幕速率 (条/分)">
+                <svg class="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                  <path d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z"/>
+                </svg>
+                <span id="hud-dpm">0</span>
+                <div class="w-10 h-1.5 bg-slate-950/80 border border-white/15 rounded-xs overflow-hidden hidden sm:block">
+                  <div id="hud-dpm-bar" class="h-full bg-gradient-to-r from-cyan-400 via-amber-400 to-rose-500 transition-all duration-300" style="width: 0%;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LAYER 2: PINNED SC DECK (Directly beneath Top HUD) -->
+        <div id="sc-pinned-deck" class="hidden flex items-center gap-1.5 mb-1.5 px-0.5 overflow-x-auto no-scrollbar shrink-0">
+          <!-- Dynamic SC Countdown Pills -->
+        </div>
+
+        <!-- LAYER 3: MAIN DANMAKU MESSAGE STREAM -->
+        <div id="dm-stream" class="dm-stream no-scrollbar">
+          <!-- Danmaku, Gift, SC, Guard Cards -->
+        </div>
+
+        <!-- LAYER 4: BOTTOM LIGHTWEIGHT ENTER / FOLLOW / LIKE TICKER -->
+        <div id="hud-enter-bar" class="hud-enter-bar mt-1.5 px-3 py-1.5 text-xs flex items-center gap-2 shrink-0 overflow-hidden">
+          <span id="enter-icon" class="shrink-0 text-cyan-400 flex items-center">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+            </svg>
+          </span>
+          <div id="enter-content" class="truncate text-slate-200 hud-legible flex-1 text-[11.5px]">
+            等待弹幕…
+          </div>
+        </div>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- ========================================================================
+       RIGHT COLLAPSIBLE DEVELOPER & STREAMER WORKBENCH SIDEBAR
+       ======================================================================== -->
+  <aside id="workbench-sidebar" class="w-[340px] md:w-[385px] h-full bg-slate-900/95 border-l border-slate-700/70 flex flex-col z-40 shrink-0 shadow-2xl">
+    <!-- Sidebar Header -->
+    <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800 shrink-0">
+      <div class="flex items-center gap-2">
+        <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+        </svg>
+        <span class="text-sm font-black text-white">主播与开发者工作台</span>
+      </div>
+      <button onclick="toggleSidebar(false)" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-800 cursor-pointer transition">
+        收起 ▶
+      </button>
+    </div>
+
+    <!-- 3 Tabs Navigation -->
+    <nav class="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 text-xs font-bold shrink-0">
+      <button onclick="switchTab('appearance')" data-tab="appearance" class="wb-tab py-2.5 text-cyan-400 border-b-2 border-cyan-400 bg-slate-900/80 cursor-pointer transition">外观与参数</button>
+      <button onclick="switchTab('protocol')" data-tab="protocol" class="wb-tab py-2.5 text-slate-400 border-b-2 border-transparent hover:text-slate-200 cursor-pointer transition">连接状态</button>
+    </nav>
+
+    <!-- Tab Contents Container -->
+    <div class="flex-1 overflow-y-auto wb-scroll p-4 text-xs">
+
+      <!-- ==================================================================
+           TAB 1: 外观与参数 (Appearance & Parameters)
+           ================================================================== -->
+      <div id="tab-appearance" class="wb-panel space-y-5">
+        <!-- Theme Picker -->
+        <div>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">游戏 HUD 主题</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="BiliDanmaku.setTheme('cyber')" data-theme-card="cyber" class="theme-card p-2.5 rounded-xl border-2 border-cyan-400 bg-cyan-950/40 text-left cursor-pointer transition">
+              <div class="h-1.5 w-full rounded-full bg-gradient-to-r from-[#00F0FF] via-[#FF2A85] to-[#FFB800] mb-1.5"></div>
+              <div class="font-black text-white text-[12px]">赛博战术</div>
+              <div class="text-[10px] text-cyan-300/80 font-mono">cyber</div>
+            </button>
+            <button onclick="BiliDanmaku.setTheme('fantasy')" data-theme-card="fantasy" class="theme-card p-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:border-amber-500/60 text-left cursor-pointer transition">
+              <div class="h-1.5 w-full rounded-full bg-gradient-to-r from-[#E2B75B] to-[#D93829] mb-1.5"></div>
+              <div class="font-black text-white text-[12px]">暗黑史诗</div>
+              <div class="text-[10px] text-amber-300/80 font-mono">fantasy</div>
+            </button>
+            <button onclick="BiliDanmaku.setTheme('pixel')" data-theme-card="pixel" class="theme-card p-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:border-blue-400/60 text-left cursor-pointer transition">
+              <div class="h-1.5 w-full bg-gradient-to-r from-sky-400 via-yellow-400 to-rose-500 mb-1.5"></div>
+              <div class="font-black text-white text-[12px]">像素街机</div>
+              <div class="text-[10px] text-sky-300/80 font-mono">pixel</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- Stage Background (Mobile & Quick Access) -->
+        <div>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">预览舞台背景</label>
+          <div class="grid grid-cols-4 gap-1.5">
+            <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold cursor-pointer transition">游戏画面</button>
+            <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">透明棋盘</button>
+            <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">纯黑</button>
+            <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">绿幕</button>
+          </div>
+        </div>
+
+        <!-- Container Alignment -->
+        <div>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">容器对齐方式 (align)</label>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button onclick="BiliDanmaku.setConfig({ align: 'left' })" data-align="left" class="align-btn py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-bold cursor-pointer">靠左 (left)</button>
+            <button onclick="BiliDanmaku.setConfig({ align: 'right' })" data-align="right" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer">靠右 (right)</button>
+            <button onclick="BiliDanmaku.setConfig({ align: 'full' })" data-align="full" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer">自适应全宽</button>
+          </div>
+        </div>
+
+        <!-- Numeric Sliders -->
+        <div class="space-y-3 pt-2 border-t border-slate-800">
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">容器宽度 (width)</span><span id="lbl-width" class="text-cyan-400 font-mono">430px</span></div>
+            <input id="inp-width" type="range" min="300" max="640" value="430" oninput="BiliDanmaku.setConfig({ width: Number(this.value) })" class="w-full accent-cyan-400 cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">背景透明度 (opacity)</span><span id="lbl-opacity" class="text-cyan-400 font-mono">84%</span></div>
+            <input id="inp-opacity" type="range" min="25" max="100" value="84" oninput="BiliDanmaku.setConfig({ opacity: Number(this.value) / 100 })" class="w-full accent-cyan-400 cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">字号缩放 (scale)</span><span id="lbl-scale" class="text-cyan-400 font-mono">1.00x</span></div>
+            <input id="inp-scale" type="range" min="80" max="140" step="5" value="100" oninput="BiliDanmaku.setConfig({ scale: Number(this.value) / 100 })" class="w-full accent-cyan-400 cursor-pointer" />
+          </div>
+          <div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300">最大保留条数 (max)</span><span id="lbl-max" class="text-cyan-400 font-mono">40 条</span></div>
+            <input id="inp-max" type="range" min="15" max="80" step="5" value="40" oninput="BiliDanmaku.setConfig({ max: Number(this.value) })" class="w-full accent-cyan-400 cursor-pointer" />
+          </div>
+        </div>
+
+        <!-- Display Toggles -->
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <label class="block text-slate-400 font-bold uppercase tracking-wider text-[11px]">组件显示开关</label>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
+              <input id="chk-header" type="checkbox" checked onchange="BiliDanmaku.setConfig({ header: this.checked })" class="accent-cyan-400" />
+              <span>顶部 HUD 状态栏</span>
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
+              <input id="chk-avatar" type="checkbox" checked onchange="BiliDanmaku.setConfig({ avatar: this.checked })" class="accent-cyan-400" />
+              <span>显示用户头像</span>
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
+              <input id="chk-medal" type="checkbox" checked onchange="BiliDanmaku.setConfig({ medal: this.checked })" class="accent-cyan-400" />
+              <span>显示粉丝勋章</span>
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
+              <input id="chk-enter" type="checkbox" checked onchange="BiliDanmaku.setConfig({ enter: this.checked })" class="accent-cyan-400" />
+              <span>底部入场提示条</span>
+            </label>
+            <label class="col-span-2 flex items-center justify-between p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
+              <span class="flex items-center gap-2">
+                <input id="chk-sound" type="checkbox" onchange="BiliDanmaku.setConfig({ sound: this.checked })" class="accent-amber-400" />
+                <span>轻量科幻音效 (礼物 / SC / 上舰)</span>
+              </span>
+              <span class="text-[10px] text-amber-300 font-mono">WebAudio</span>
+            </label>
+          </div>
+        </div>
+
+
+      </div>
+      <div id="tab-protocol" class="wb-panel hidden space-y-3">
+        <h2 class="text-sm font-black text-white">DMJ 接收状态</h2>
+        <dl id="hud-source-info" class="space-y-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3">
+          <div><dt class="text-slate-400">连接</dt><dd id="source-state">等待连接</dd></div>
+          <div><dt class="text-slate-400">场次</dt><dd id="source-scene">—</dd></div>
+          <div><dt class="text-slate-400">最近事件</dt><dd id="source-event">—</dd></div>
+        </dl>
+      </div>
+    </div>
+  </aside>
+  <script src="hud.js"></script>
+</body>
+</html>

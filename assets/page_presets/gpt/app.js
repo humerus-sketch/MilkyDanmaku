@@ -1,0 +1,413 @@
+(() => {
+  'use strict';
+
+  const THEMES = {
+    acid: { name: '霓虹竞技', tag: 'NEON ARENA' },
+    ice: { name: '极夜战术', tag: 'FROST TACTICS' },
+    violet: { name: '像素派对', tag: 'PIXEL PARTY' }
+  };
+  function makeElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = String(text);
+    return element;
+  }
+
+  function formatTime(timestamp) {
+    return new Date(timestamp).toLocaleTimeString('zh-CN', {
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+  }
+
+  function renderMessage(m) {
+    const kinds = {gift: 'gift', sc: 'superchat', guard: 'captain'};
+    const kind = kinds[m.type] || 'normal';
+    const article = makeElement('article', 'message');
+    article.dataset.kind = kind;
+    if (kind !== 'normal') article.classList.add(kind + '-message');
+    if (m.history || m.replay) article.classList.add('quiet');
+    if (m.name || m.avatar) {
+      const avatar = makeElement('div', 'avatar avatar-lime', Array.from(m.name)[0] || '');
+      if (m.avatar) {
+        const img = makeElement('img'); img.alt = ''; img.src = m.avatar;
+        img.addEventListener('error', () => img.remove(), {once: true});
+        avatar.append(img);
+      }
+      article.append(avatar);
+    }
+    const body = makeElement('div', 'message-body');
+    if (m.type === 'sc') {
+      const label = makeElement('div', 'message-label');
+      label.append(makeElement('span', '', '醒目留言'));
+      if (m.amount !== null) label.append(makeElement('strong', 'sc-amount', '¥' + m.amount));
+      if (m.displayEndsAt) {
+        const remaining = makeElement('time', 'sc-remaining');
+        remaining.dataset.dmjDeadline = String(m.displayEndsAt);
+        label.append(remaining);
+      }
+      body.append(label);
+    }
+    const meta = makeElement('div', 'message-meta');
+    if (m.medalName) meta.append(makeElement('span', 'fan-badge', [m.medalName, m.medalLevel].filter(Boolean).join(' ')));
+    if (m.name) meta.append(makeElement('span', 'username', m.name));
+    if (m.history || m.type === 'chat-mirror') meta.append(makeElement('span', 'fan-badge', m.history ? '回补' : '跨房'));
+    if (m.serverTime > 0) {
+      const time = makeElement('time', 'message-time', formatTime(m.serverTime));
+      time.dateTime = new Date(m.serverTime).toISOString();
+      meta.append(time);
+    }
+    if (meta.childElementCount) body.append(meta);
+    const line = makeElement('div', 'message-text');
+    const raw = m.platform.data || {};
+    const labels = {'live-start':'直播开始', 'live-end':'直播结束', 'interaction-end':'互动场次结束',
+      'room-enter':'进入直播间', 'platform-event':m.platform.cmd || '平台事件'};
+    if (m.type === 'gift') {
+      if (m.giftIcon) {
+        const img = makeElement('img', 'dmj-emote'); img.src = m.giftIcon; img.alt = ''; line.append(img);
+      }
+      line.append(document.createTextNode('送出 '), makeElement('strong', 'gift-name', m.giftName || '礼物'));
+      if (m.count !== null) line.append(makeElement('span', 'gift-count', ' ×' + m.count));
+      if (m.amount !== null) line.append(document.createTextNode(' · ¥' + m.amount));
+      if (m.data.blindGift?.status) line.append(document.createTextNode(' · 盲盒'));
+      if (m.data.comboCount != null) line.append(document.createTextNode(' · 连击 ' + m.data.comboCount));
+    } else if (m.type === 'guard') {
+      const rank = ({1:'总督',2:'提督',3:'舰长'})[m.guardLevel] || '大航海';
+      line.textContent = '开通' + rank + (m.count === null ? '' : ' ×' + m.count + m.guardUnit) +
+        (m.amount === null ? '' : ' · ¥' + m.amount);
+    } else if (m.type === 'like') {
+      line.textContent = '点赞' + (m.count === null ? '' : ' ×' + m.count);
+    } else if (m.emojiImgUrl) {
+      const img = makeElement('img', 'dmj-emote'); img.src = m.emojiImgUrl; img.alt = m.text || '表情';
+      img.addEventListener('error', () => img.replaceWith(document.createTextNode(img.alt)), {once:true});
+      line.append(img);
+    } else {
+      line.textContent = m.text || [labels[m.type], raw.title].filter(Boolean).join(' · ');
+    }
+    body.append(line);
+    if (m.displayTranslation && m.displayTranslation !== m.text) {
+      body.append(makeElement('div', 'dmj-translation', m.displayTranslation));
+    }
+    article.append(body);
+    return article;
+  }
+  function fitMessageList(list) {
+    const cards = Array.from(list.children).filter(node => node.classList.contains('message') && !node.classList.contains('dmj-pinned-source'));
+    cards.forEach(card => { card.hidden = false; });
+    list.classList.remove('single-message-overflow');
+    const styles = window.getComputedStyle(list);
+    const availableHeight = Math.max(0, list.clientHeight - (parseFloat(styles.paddingTop) || 0) - (parseFloat(styles.paddingBottom) || 0));
+    const gap = parseFloat(styles.rowGap) || 0;
+    const heights = cards.map(card => card.offsetHeight);
+    let visibleCount = 0;
+    let usedHeight = 0;
+    let exhausted = false;
+    for (let index = cards.length - 1; index >= 0; index -= 1) {
+      const requiredHeight = heights[index] + (visibleCount > 0 ? gap : 0);
+      if (visibleCount === 0) {
+        visibleCount = 1;
+        usedHeight = heights[index];
+        if (usedHeight > availableHeight) {
+          list.classList.add('single-message-overflow');
+          exhausted = true;
+        }
+      } else if (exhausted || usedHeight + requiredHeight > availableHeight) {
+        cards[index].hidden = true;
+        exhausted = true;
+      } else {
+        visibleCount += 1;
+        usedHeight += requiredHeight;
+      }
+    }
+    list.dataset.visibleCount = String(visibleCount);
+    list.scrollTop = 0;
+    return visibleCount;
+  }
+
+  function init() {
+    const byId = id => document.getElementById(id);
+    const chatList = byId('chatMessages');
+    if (!chatList) return;
+    const sections = window.MilkyMessageSections.mount(chatList, (m, quiet) => {
+      const card = renderMessage(m);
+      if (quiet) card.classList.add('quiet');
+      return card;
+    });
+
+    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const defaults = {
+      theme: 'acid', fontSize: 17, opacity: 84, spacing: 10,
+      showAvatar: true, showBadge: true, showTime: false,
+      motionEnabled: !prefersReducedMotion
+    };
+    let settings = { ...defaults };
+    const nodes = new Map();
+    const counts = {chat:0,gift:0,sc:0,guard:0};
+    let toastTimer = null, fitFrame = null, visibleCount = 0;
+    function fitMessages() {
+      fitFrame = null;
+      visibleCount = fitMessageList(chatList);
+      updateCounts();
+    }
+
+    function scheduleFitMessages() {
+      if (fitFrame === null) fitFrame = window.requestAnimationFrame(fitMessages);
+    }
+
+    function clamp(value, min, max, fallback) {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+    }
+
+    function readPreferences(saved) {
+      if (!saved || typeof saved !== 'object') return;
+      settings = {...defaults};
+      if (Object.hasOwn(THEMES, saved.theme)) settings.theme = saved.theme;
+      for (const [key, min, max] of [['fontSize',14,24],['opacity',30,100],['spacing',6,18]]) {
+        if (Number.isFinite(saved[key])) settings[key] = clamp(saved[key], min, max, defaults[key]);
+      }
+      for (const key of ['showAvatar','showBadge','showTime','motionEnabled']) {
+        if (typeof saved[key] === 'boolean') settings[key] = saved[key];
+      }
+    }
+    readPreferences(window.MilkyPreferences?.get());
+    function saveSettings() { window.MilkyPreferences?.set({...settings}); }
+    window.addEventListener('dmj-preferences', e => { readPreferences(e.detail); applySettings(); });
+
+    function showToast(text) {
+      const toast = byId('toast');
+      if (!toast) return;
+      window.clearTimeout(toastTimer);
+      toast.textContent = text;
+      toast.hidden = false;
+      toast.classList.add('show', 'is-visible');
+      toastTimer = window.setTimeout(() => {
+        toast.classList.remove('show', 'is-visible');
+        toast.hidden = true;
+      }, 3300);
+    }
+
+    function applySettings() {
+      document.body.dataset.theme = settings.theme;
+      document.documentElement.style.setProperty('--chat-font', `${settings.fontSize}px`);
+      document.documentElement.style.setProperty('--bubble-opacity', String(settings.opacity / 100));
+      document.documentElement.style.setProperty('--message-gap', `${settings.spacing}px`);
+      document.body.classList.toggle('hide-avatars', !settings.showAvatar);
+      document.body.classList.toggle('hide-badges', !settings.showBadge);
+      document.body.classList.toggle('show-timestamps', settings.showTime);
+      document.body.classList.toggle('reduce-motion', !settings.motionEnabled);
+
+      [['fontSize', 'px'], ['opacity', '%'], ['spacing', 'px']].forEach(([key, suffix]) => {
+        const input = byId(key);
+        if (input) {
+          input.value = String(settings[key]);
+          const min = Number(input.min);
+          const max = Number(input.max);
+          input.style.setProperty('--range-fill', `${((settings[key] - min) / (max - min) * 100).toFixed(1)}%`);
+        }
+        if (byId(`${key}Value`)) byId(`${key}Value`).textContent = `${settings[key]}${suffix}`;
+      });
+      ['showAvatar', 'showBadge', 'showTime', 'motionEnabled'].forEach(key => {
+        if (byId(key)) byId(key).checked = settings[key];
+      });
+      document.querySelectorAll('.theme-card[data-theme]').forEach(button => {
+        const selected = button.dataset.theme === settings.theme;
+        button.setAttribute('aria-pressed', String(selected));
+        button.classList.toggle('active', selected);
+        button.classList.toggle('is-active', selected);
+      });
+      if (byId('currentThemeLabel')) byId('currentThemeLabel').textContent = THEMES[settings.theme].name;
+      if (byId('themeTag')) byId('themeTag').textContent = THEMES[settings.theme].tag;
+      scheduleFitMessages();
+    }
+    function updateCounts() {
+      if (byId('emptyChat')) byId('emptyChat').hidden = nodes.size > 0;
+      for (const type of Object.keys(counts)) byId('count-' + type).textContent = counts[type];
+    }
+    function remove(m) {
+      const node = nodes.get(m.key);
+      if (!node) return;
+      if (Object.hasOwn(counts, node.dataset.event)) counts[node.dataset.event]--;
+      node.remove();
+      nodes.delete(m.key);
+      updateCounts();
+      scheduleFitMessages();
+    }
+    function setStatus(s) {
+      const label = byId('connectionInfo').querySelector('div span');
+      const transportDown = s.transport && !['ready', 'status', 'connected'].includes(s.transport);
+      const states = {connecting:'正在连接 DMJ', waiting_ready:'等待 DMJ 就绪', reconnecting:'正在重连 DMJ', no_token:'请填写接收令牌', stopped:'DMJ 已断开', error:'DMJ 连接失败'};
+      label.textContent = transportDown ? (states[s.transport] || 'DMJ 未连接') : s.online ? 'B 站上游在线' : 'B 站上游离线';
+      byId('connectionInfo').classList.toggle('dmj-online', !transportDown && s.online === true);
+    }
+    function reset() {
+      chatList.replaceChildren();
+      nodes.clear();
+      for (const k of Object.keys(counts)) counts[k] = 0;
+      byId('connectionInfo').querySelector('div span').textContent = '等待连接';
+      byId('connectionInfo').classList.remove('dmj-online');
+      updateCounts();
+    }
+    function upsert(m) {
+      if (sections.isNotice(m)) return;
+      const card = renderMessage(m);
+      const old = nodes.get(m.key);
+      sections.decorate(m, card);
+      if (old) old.replaceWith(card);
+      else chatList.append(card);
+      nodes.set(m.key, card);
+      const type = m.type === 'chat-mirror' ? 'chat' : m.type;
+      card.dataset.event = type;
+      if (!old && Object.hasOwn(counts, type)) counts[type]++;
+      while (nodes.size > 40) {
+        const [key, node] = nodes.entries().next().value;
+        if (Object.hasOwn(counts, node.dataset.event)) counts[node.dataset.event]--;
+        node.remove(); nodes.delete(key);
+      }
+      updateCounts();
+      scheduleFitMessages();
+    }
+
+    document.querySelectorAll('.theme-card[data-theme]').forEach(button => {
+      button.addEventListener('click', event => {
+        event.preventDefault();
+        if (!Object.prototype.hasOwnProperty.call(THEMES, button.dataset.theme)) return;
+        settings.theme = button.dataset.theme;
+        applySettings();
+        saveSettings();
+      });
+    });
+
+    [['fontSize', 14, 24], ['opacity', 30, 100], ['spacing', 6, 18]].forEach(([key, min, max]) => {
+      byId(key)?.addEventListener('input', event => {
+        settings[key] = clamp(event.target.value, min, max, defaults[key]);
+        applySettings();
+        saveSettings();
+      });
+    });
+    ['showAvatar', 'showBadge', 'showTime', 'motionEnabled'].forEach(key => {
+      byId(key)?.addEventListener('change', event => {
+        settings[key] = event.target.checked;
+        applySettings();
+        saveSettings();
+      });
+    });
+    byId('resetSettings')?.addEventListener('click', event => {
+      event.preventDefault();
+      settings = { ...defaults };
+      applySettings();
+      saveSettings();
+      showToast('已恢复默认外观设置');
+    });
+
+    byId('previewToggle')?.addEventListener('click', event => {
+      event.preventDefault();
+      const stage = byId('previewStage');
+      if (!stage) return;
+      const transparent = stage.classList.toggle('stage-transparent');
+      byId('previewToggle').setAttribute('aria-pressed', String(transparent));
+      if (byId('previewModeText')) byId('previewModeText').textContent = transparent ? '透明预览' : '游戏画面';
+    });
+
+    function syncFullscreenButton() {
+      const expanded = Boolean(document.fullscreenElement) || document.body.classList.contains('stage-expanded');
+      byId('fullscreenButton')?.setAttribute('aria-pressed', String(expanded));
+      byId('fullscreenButton')?.setAttribute('aria-label', expanded ? '退出全屏预览' : '全屏预览');
+      scheduleFitMessages();
+    }
+
+    byId('fullscreenButton')?.addEventListener('click', async event => {
+      event.preventDefault();
+      const stage = byId('previewStage');
+      if (!stage) return;
+      if (document.fullscreenElement && document.exitFullscreen) {
+        try { await document.exitFullscreen(); } catch (_) {}
+      } else if (document.body.classList.contains('stage-expanded')) {
+        document.body.classList.remove('stage-expanded');
+      } else {
+        try {
+          if (!stage.requestFullscreen) throw new Error('Fullscreen unavailable');
+          await stage.requestFullscreen();
+        } catch (_) {
+          document.body.classList.add('stage-expanded');
+          showToast('已展开预览，按 Esc 返回');
+        }
+      }
+      syncFullscreenButton();
+    });
+    window.addEventListener('dmj-pin', scheduleFitMessages);
+    document.addEventListener('fullscreenchange', syncFullscreenButton);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        document.body.classList.remove('stage-expanded');
+        syncFullscreenButton();
+      }
+    });
+
+    function openHelp() {
+      const dialog = byId('helpDialog');
+      if (!dialog) return;
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+      } else {
+        dialog.hidden = false;
+        dialog.setAttribute('open', '');
+      }
+    }
+    function closeDialog(dialog) {
+      if (!dialog) return;
+      if (typeof dialog.close === 'function') dialog.close();
+      else {
+        dialog.removeAttribute('open');
+        dialog.hidden = true;
+      }
+    }
+    ['helpButton', 'navHelp', 'connectionInfo'].forEach(id => {
+      byId(id)?.addEventListener('click', event => { event.preventDefault(); openHelp(); });
+    });
+    document.querySelectorAll('[data-close-dialog]').forEach(button => {
+      button.addEventListener('click', () => closeDialog(button.closest('dialog') || byId('helpDialog')));
+    });
+    byId('helpDialog')?.addEventListener('click', event => {
+      if (event.target === byId('helpDialog')) closeDialog(byId('helpDialog'));
+    });
+
+    function focusSection(id) {
+      const target = byId(id);
+      if (!target) return;
+      target.scrollIntoView({ behavior: settings.motionEnabled ? 'smooth' : 'instant', block: 'center' });
+      if (!target.matches('input, button, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
+      target.focus({ preventScroll: true });
+    }
+    byId('navThemes')?.addEventListener('click', event => { event.preventDefault(); focusSection('appearanceSettings'); });
+    byId('navStudio')?.addEventListener('click', event => {
+      event.preventDefault();
+      window.scrollTo({ top: 0, behavior: settings.motionEnabled ? 'smooth' : 'instant' });
+    });
+
+    if (typeof ResizeObserver === 'function') {
+      let lastObservedSize = '';
+      const observer = new ResizeObserver(entries => {
+        const bounds = entries[0].contentRect;
+        const size = `${bounds.width.toFixed(2)}:${bounds.height.toFixed(2)}`;
+        if (size !== lastObservedSize) {
+          lastObservedSize = size;
+          scheduleFitMessages();
+        }
+      });
+      observer.observe(chatList);
+    } else {
+      window.addEventListener('resize', scheduleFitMessages);
+    }
+
+    if (window.dmjSurface === 'obs') {
+      document.documentElement.classList.add('obs');
+      document.body.append(byId('chatOverlay'));
+    }
+    applySettings();
+    reset();
+    window.MilkyDMJ.subscribe({reset, status:setStatus, upsert, remove});
+    scheduleFitMessages();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once:true});
+  else init();
+})();

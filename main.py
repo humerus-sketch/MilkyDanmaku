@@ -19,6 +19,7 @@ from app.app import MilkyApplication
 from app.config import user_data_dir
 from app.i18n import get_language
 from app.ui.icon import app_icon
+from app.ui.page_surface import register_preset_scheme
 from app.ui.style import install
 from app.utils.logger import setup_logging
 
@@ -42,6 +43,7 @@ def main() -> int:
     logger = setup_logging(debug=args.debug, log_dir=user_data_dir())
     _install_excepthook(logger)
 
+    register_preset_scheme()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationDisplayName(APP_TITLE)

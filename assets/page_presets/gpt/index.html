@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN" style="--chat-font: 17px; --bubble-opacity: 0.84; --message-gap: 10px;"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0e11">
+  <meta name="description" content="NEXT PLAY，为游戏主播打造的弹幕工作台。定制电竞主题、预览弹幕效果，打造属于你的直播主场。">
+  <title>NEXT PLAY · 游戏弹幕姬</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer=""></script>
+</head>
+<body data-theme="acid" class="show-timestamps">
+  <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"></path></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5Z"></path><path d="M8 10h8M8 14h4"></path></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 8.8a2.5 2.5 0 0 1 4.9.7c0 1.8-2.4 2.3-2.4 3.8M12 17h.01"></path></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"></rect><path d="M8 21h8m-4-4v4"></path></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"></path></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"></path></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 14 8-14 8V4Z"></path></symbol>
+    <symbol id="i-gift" viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="4" rx="1"></rect><path d="M5 12v9h14v-9M12 8v13M12 8H7a2.5 2.5 0 1 1 2.4-3.2L12 8Zm0 0h5a2.5 2.5 0 1 0-2.4-3.2L12 8Z"></path></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-12h-7l0-8Z"></path></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="m3 5 5 5 4-7 4 7 5-5-2 14H5L3 5Zm2 17h14"></path></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"></path></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 15v6h14v-6"></path></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7"></path></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"></path></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6m0-10h.01"></path></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"></path><circle cx="8" cy="7" r="2"></circle><circle cx="16" cy="17" r="2"></circle></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"></path></symbol>
+    <symbol id="i-game" viewBox="0 0 24 24"><path d="M6 7h12c2 0 3 3 3.5 7s-1 5-3 3l-2-2h-9l-2 2c-2 2-3.5 1-3-3S4 7 6 7Z"></path><path d="M7 9v5m-2.5-2.5h5M16 10h.01M18 13h.01"></path></symbol>
+    <symbol id="i-bili" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"></rect><path d="m7 2 3 4m7-4-3 4M7 11v3m10-3v3m-7 3 2-1 2 1"></path></symbol>
+  </defs></svg>
+
+  <aside class="rail" aria-label="主导航">
+    <a href="#pageTitle" class="brand-mark" aria-label="NEXT PLAY 首页"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 30V10h7l12 14V10h7v20h-7L14 16v14Z" fill="currentColor"></path><path d="m27 3 8 0-3 3h-8Z" fill="currentColor"></path></svg></a>
+    <div class="rail-divider"></div>
+    <nav class="rail-nav">
+      <button class="rail-item active" id="navStudio" aria-label="直播工作台" aria-current="page"><svg class="icon"><use href="#i-grid"></use></svg><span>工作台</span></button>
+      <button class="rail-item" id="navThemes" aria-label="调整弹幕主题"><svg class="icon"><use href="#i-layers"></use></svg><span>主题</span></button>
+    </nav>
+    <div class="rail-bottom"><button class="rail-item" id="navHelp" aria-label="查看使用指南"><svg class="icon"><use href="#i-help"></use></svg><span>帮助</span></button><span class="rail-version">V 1.0</span></div>
+  </aside>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="wordmark">NEXT<span>PLAY</span><small>弹幕姬</small></div>
+      <div class="topbar-right"><span class="topbar-tag">BUILT FOR GAMERS</span><span class="topbar-separator"></span><button class="help-button" id="helpButton"><svg class="icon"><use href="#i-help"></use></svg><span>使用指南</span></button><div class="profile-avatar" title="NEXT PLAY">P</div></div>
+    </header>
+
+    <main>
+      <section class="page-heading" aria-labelledby="pageTitle">
+        <div><div class="eyebrow">YOUR STREAM. YOUR RULES.</div><h1 id="pageTitle">直播工作台<span class="title-slash">/</span><span class="title-en">STUDIO</span></h1><p>让每一次互动，都成为你的高光时刻。</p></div>
+        <button class="connection-status" id="connectionInfo"><span class="status-dot"></span><div><strong>DMJ</strong><span>等待连接</span></div><svg class="icon"><use href="#i-info"></use></svg></button>
+      </section>
+
+      <div class="workspace-grid">
+        <div class="stage-column">
+          <section class="preview-panel" aria-label="游戏弹幕实时样式预览">
+            <div class="panel-header"><div class="panel-title"><svg class="icon"><use href="#i-monitor"></use></svg><h2>画面预览</h2><span class="small-label">LIVE PREVIEW</span></div><div class="preview-actions"><button id="previewToggle" class="subtle-button" aria-pressed="false"><svg class="icon"><use href="#i-layers"></use></svg><span id="previewModeText">游戏画面</span></button><span class="thin-divider"></span><button id="fullscreenButton" class="icon-button" aria-label="全屏预览" aria-pressed="false"><svg class="icon"><use href="#i-expand"></use></svg></button></div></div>
+
+            <div class="preview-stage" id="previewStage">
+              <img class="game-art" src="./game-scene.webp" alt="原创科幻游戏场景：兜帽探索者站在迷雾中的未来工业基地" fetchpriority="high">
+              <div class="stage-vignette"></div><div class="stage-grid"></div>
+              <div class="scene-top"><div class="scene-brand"><span class="scene-cross">+</span> SECTOR <strong>07</strong><span class="scene-line"></span></div><span class="scene-demo">原创场景 · 演示画面</span></div>
+              <div class="game-story"><span class="mission-label"><i></i> EXPLORE THE UNKNOWN</span><h2>下一场，<br><span>由你主宰。</span></h2><p>好游戏，值得一起看。</p><div class="game-coordinates"><span>NEO FRONTIER</span><span>23° 07′ N</span></div></div>
+              <div class="scene-bottom"><span class="scene-key">N</span><div class="scene-health"><div></div><span>EXPLORER <b>LV. 27</b></span></div><span class="scene-signal"><i></i><i></i><i></i><i></i></span></div>
+              <div class="chat-overlay" id="chatOverlay" aria-label="弹幕叠加层">
+                <div class="chat-header"><div class="chat-header-title"><span class="chat-live-dot"></span><strong>弹幕小队</strong><span>CHAT SQUAD</span></div><span class="chat-header-symbol">//</span></div>
+                <div class="chat-messages" id="chatMessages" role="log" aria-live="off" aria-label="直播间实时互动"></div>
+                <div id="emptyChat" class="empty-chat"><svg class="icon"><use href="#i-chat"></use></svg><p>弹幕小队，等待集结</p><span>等待直播间互动</span></div>
+                <div class="chat-footer"><span>GOOD VIBES. GREAT GAMES.</span><span id="themeTag">NEON ARENA</span></div>
+              </div>
+              <span class="stage-resolution">1920 × 1080 <span>预览比例</span></span>
+            </div>
+
+          </section>
+
+          <section class="test-panel" aria-label="最近 40 条互动的分类计数"><div class="test-panel-top"><div class="panel-title"><svg class="icon"><use href="#i-bolt"></use></svg><h2>最近互动</h2></div></div><div class="event-buttons"><div class="event-button"><svg class="icon"><use href="#i-chat"></use></svg>普通弹幕 <b id="count-chat">0</b></div><div class="event-button"><svg class="icon"><use href="#i-gift"></use></svg>赠送礼物 <b id="count-gift">0</b></div><div class="event-button"><svg class="icon"><use href="#i-bolt"></use></svg>醒目留言 <b id="count-sc">0</b></div><div class="event-button"><svg class="icon"><use href="#i-crown"></use></svg>大航海 <b id="count-guard">0</b></div></div></section>
+          <footer class="workspace-footer"><span><svg class="icon"><use href="#i-game"></use></svg>为热爱游戏的你而造</span><span>NEXT PLAY <i>×</i> YOUR NEXT HIGHLIGHT</span></footer>
+        </div>
+
+        <aside class="settings-panel" id="appearanceSettings" aria-label="弹幕样式设置" tabindex="-1">
+          <div class="settings-heading"><div class="panel-title"><svg class="icon"><use href="#i-sliders"></use></svg><h2>个性化设置</h2></div><button class="icon-button" id="resetSettings" aria-label="恢复默认设置" title="恢复默认设置"><svg class="icon"><use href="#i-reset"></use></svg></button></div>
+          <div class="settings-content">
+            <section class="settings-section theme-section"><div class="section-label"><h3>选择你的风格</h3><span>THEME</span></div>
+              <div class="theme-grid">
+                <button class="theme-card active is-active" data-theme="acid" aria-pressed="true"><span class="theme-thumbnail acid-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>霓虹竞技</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+                <button class="theme-card" data-theme="ice" aria-pressed="false"><span class="theme-thumbnail ice-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>极夜战术</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+                <button class="theme-card" data-theme="violet" aria-pressed="false"><span class="theme-thumbnail violet-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>像素派对</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+              </div>
+              <p class="selected-theme"><span></span>已应用 <b id="currentThemeLabel">霓虹竞技</b><svg class="icon"><use href="#i-check"></use></svg></p>
+            </section>
+
+            <section class="settings-section"><div class="section-label"><h3>弹幕外观</h3><span>APPEARANCE</span></div>
+              <div class="slider-field"><label for="fontSize">文字大小</label><output id="fontSizeValue" for="fontSize">17px</output><input id="fontSize" type="range" min="14" max="24" value="17" style="--range-fill: 30.0%;"><div class="range-bounds"><span>Aa</span><span>Aa</span></div></div>
+              <div class="slider-field"><label for="opacity">面板不透明度</label><output id="opacityValue" for="opacity">84%</output><input id="opacity" type="range" min="30" max="100" value="84" style="--range-fill: 77.1%;"></div>
+              <div class="slider-field"><label for="spacing">消息间距</label><output id="spacingValue" for="spacing">10px</output><input id="spacing" type="range" min="6" max="18" value="10" style="--range-fill: 33.3%;"></div>
+            </section>
+
+            <section class="settings-section display-section"><div class="section-label"><h3>显示偏好</h3><span>DISPLAY</span></div>
+              <label class="toggle-row" for="showAvatar"><span>显示用户头像</span><input id="showAvatar" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="showBadge"><span>显示粉丝勋章</span><input id="showBadge" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="showTime"><span>显示消息时间</span><input id="showTime" type="checkbox" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="motionEnabled"><span>弹幕入场动效<span class="new-label">FX</span></span><input id="motionEnabled" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+            </section>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+<dialog id="helpDialog" class="help-dialog"><div class="dialog-top"><h2>直播工作台</h2><button data-close-dialog>关闭</button></div><div class="help-body"><p>在客户端设置中填写 DMJ 地址和接收令牌。此处显示房间的实时互动，可调整主题、字号和卡片透明度。OBS 采集客户端的推流窗口。</p></div></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body></html>

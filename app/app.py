@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QObject, QTimer
@@ -17,31 +16,21 @@ from .config import (
     AppConfig,
     ConfigStore,
     normalize_stream_hide_mode,
-    resource_dir,
-)
-from .i18n import set_language, tr
-from .models import (
-    KIND_ENTER,
-    KIND_GIFT,
-    KIND_GUARD,
-    KIND_SUPER_CHAT,
-    ChatBackfill,
-    DanmakuMessage,
-    SuperChatDeletion,
 )
 from .feeds.dmj_binding import Binding
+from .i18n import set_language, tr
+from .page_presets import DEFAULT_PRESET_ID, resolve_page_preset
 from .services.binding_service import BindingService
 from .services.feed_service import FeedService
-from .ui.avatar import AvatarLoader
+from .ui.page_preferences import PagePreferences
+from .ui.page_scene import PageScene
 from .ui.hotkeys import HotkeyManager
 from .ui.icon import app_icon
 from .ui.overlay import OverlayWindow
 from .ui.settings_dialog import SettingsDialog
 from .ui.stream_window import StreamWindow
-from .ui.theme import load_bundled_font
 
 
-MAX_RECALLED_SUPER_CHATS = 4096
 DMJ_ERROR_STATUS = {
     "authentication": "status.dmj_auth_failed",
     "configuration": "status.dmj_invalid_config",
@@ -58,13 +47,12 @@ class MilkyApplication(QObject):
         if language is not None:
             self.cfg.ui.language = language
         set_language(self.cfg.ui.language)
-        # 像素字体要在任何条目开始渲染之前注册好，否则第一批弹幕会掉回系统字体
-        load_bundled_font(resource_dir() / "assets" / "fonts" / "zpix.ttf")
 
         self._status_key = "status.dmj_stopped"
         self._status_params: dict = {}
-        self._feed_instance_id = ""
-        self._recalled_sc_ids: OrderedDict[str, None] = OrderedDict()
+        self.scene = PageScene(self)
+        self.scene.set_behavior(self.cfg.behavior)
+        self.page_preferences = PagePreferences(self.store.home, self)
         self._settings: SettingsDialog | None = None
         self._quitting = False
         self.tray: QSystemTrayIcon | None = None
@@ -72,12 +60,9 @@ class MilkyApplication(QObject):
         self._stream_hidden = False
         self._stream_enabled_prev: bool | None = None
 
-        self.avatar_loader = AvatarLoader(parent=self, retry_transient=True)
-        # 表情图单独一份缓存：数量多、体积小，容量给大一些
-        self.emote_loader = AvatarLoader(capacity=800, parent=self)
-        self.overlay = OverlayWindow(self.cfg, self.avatar_loader, self.emote_loader)
-        # 推流窗口 = 主窗画面的不透明镜像，给 OBS 做窗口采集
+        self.overlay = OverlayWindow(self.cfg, self.scene, self.page_preferences)
         self.stream = StreamWindow(self.overlay.view, self.cfg)
+        self._apply_page_preset()
         self.feed = FeedService(self)
         self.binding = BindingService(self)
         self._bound_token = ""
@@ -108,9 +93,8 @@ class MilkyApplication(QObject):
     def _wire(self) -> None:
         self.binding.changed.connect(self._on_binding_state)
         self.binding.received.connect(self._on_binding_received)
-        self.feed.message_received.connect(self._on_feed_message)
+        self.feed.frame_received.connect(self.scene.accept)
         self.feed.history_received.connect(self._on_history_received)
-        self.feed.sc_deleted.connect(self._on_sc_deleted)
         self.feed.status_changed.connect(self._on_feed_status)
         self.overlay.settings_requested.connect(self.open_settings)
         self.overlay.clear_requested.connect(self.clear_danmaku)
@@ -133,12 +117,15 @@ class MilkyApplication(QObject):
             self._rejected_binding_token = ""
             self.feed.stop()
             self._bound_token = ""
+            self.scene.transport("connecting")
             self.binding.request(self.cfg.feed.url, self.cfg.feed.binding_room)
             return
         if not self.cfg.feed.token.strip():
             self.feed.stop(reset_history=True)
+            self.scene.transport("no_token")
             self._set_status("status.dmj_no_token")
             return
+        self.scene.transport("connecting")
         self._set_status("status.dmj_connecting")
         self.feed.start(self.cfg.feed)
 
@@ -146,6 +133,7 @@ class MilkyApplication(QObject):
         self.binding.cancel()
         self._bound_token = ""
         self.feed.stop()
+        self.scene.transport("stopped")
         self._set_status("status.dmj_stopped")
 
     def _feed_signature(self) -> tuple[str, str]:
@@ -174,13 +162,15 @@ class MilkyApplication(QObject):
             self.cfg.feed = chosen
             self._bound_token = ""
             self.feed.stop(reset_history=True)
-            self._reset_feed_scene()
+            self._rejected_binding_token = ""
+            self.scene.clear(new_instance="")
             if self._settings is not None:
                 self._settings.sync_binding_feed(chosen)
         token = binding.receiver_token if binding.status == "approved" else ""
         if not token:
             self._bound_token = ""
             self.feed.stop(reset_history=True)
+            self.scene.transport("stopped")
             self._set_status("status.dmj_stopped")
             return
         if token == self._rejected_binding_token:
@@ -189,6 +179,7 @@ class MilkyApplication(QObject):
             return
         if token != self._bound_token or not self.feed.running:
             self._bound_token = token
+            self.scene.transport("connecting")
             self._set_status("status.dmj_connecting")
             # 领取的令牌只传给运行中的接收服务，普通 JSON 配置只保存所选服务和房号。
             self.feed.start(replace(self.cfg.feed, token=token))
@@ -196,11 +187,10 @@ class MilkyApplication(QObject):
     def _on_feed_status(self, state: str, detail: dict) -> None:
         if self._quitting:
             return
+        if state in ("connecting", "waiting_ready", "reconnecting", "error"):
+            self.scene.transport(state)
         if state in ("ready", "status"):
             self._rejected_binding_token = ""
-            instance_id = detail["instanceId"]
-            if instance_id != self._feed_instance_id:
-                self._reset_feed_scene(instance_id)
             self._set_status("status.dmj_online" if detail["online"] else "status.dmj_offline")
         elif state == "connecting":
             self._set_status("status.dmj_connecting")
@@ -222,63 +212,22 @@ class MilkyApplication(QObject):
 
     def clear_danmaku(self) -> None:
         self.feed.discard_backfill()
-        self.overlay.clear()
+        self.scene.clear()
         self.overlay.show_toast(tr("status.cleared"), 1200)
 
-    def _reset_feed_scene(self, instance_id: str = "") -> None:
-        self._feed_instance_id = instance_id
-        self._recalled_sc_ids.clear()
-        self.overlay.clear()
-
-    def _on_feed_message(self, msg: DanmakuMessage) -> None:
-        if self._quitting or msg.instance_id != self._feed_instance_id:
-            return
-        if msg.sc_id not in self._recalled_sc_ids and self._should_show(msg):
-            self.overlay.add_message(msg)
-
-    def _on_history_received(self, batch: ChatBackfill) -> None:
-        if self._quitting or batch.instance_id != self._feed_instance_id:
-            return
-        messages = tuple(
-            msg for msg in batch.messages
-            if msg.instance_id == batch.instance_id and self._should_show(msg)
-        )
-        locally_truncated = self.overlay.view.backfill_chat(messages)
-        if batch.truncated or locally_truncated:
+    def _on_history_received(self, batch) -> None:
+        if not self._quitting and batch.truncated and batch.instance_id == self.scene.instance_id:
             self.overlay.show_toast(tr("status.backfill_truncated"), 3400)
 
-    def _on_sc_deleted(self, event: SuperChatDeletion) -> None:
-        if self._quitting or event.instance_id != self._feed_instance_id:
-            return
-        # 同一场次内，晚到或重连后重复投递的已撤回留言也不能再次上屏。
-        for sc_id in event.sc_ids:
-            self._recalled_sc_ids[sc_id] = None
-            self._recalled_sc_ids.move_to_end(sc_id)
-        while len(self._recalled_sc_ids) > MAX_RECALLED_SUPER_CHATS:
-            self._recalled_sc_ids.popitem(last=False)
-        self.overlay.view.remove_super_chats(event.instance_id, set(event.sc_ids))
-
-    def _should_show(self, msg: DanmakuMessage) -> bool:
-        behavior = self.cfg.behavior
-        if msg.kind == KIND_GIFT and not behavior.show_gifts:
-            return False
-        if msg.kind == KIND_SUPER_CHAT and not behavior.show_super_chat:
-            return False
-        if msg.kind == KIND_GUARD and not behavior.show_guard:
-            return False
-        if msg.kind == KIND_ENTER and not behavior.show_enter:
-            return False
-        if behavior.min_user_level > 0 and msg.user_level and msg.user_level < behavior.min_user_level:
-            return False
-        for keyword in _split(behavior.block_keywords):
-            if keyword in msg.content or keyword in msg.username:
-                return False
-        for name in _split(behavior.block_users):
-            if name in msg.username:
-                return False
-        if behavior.max_length > 0 and len(msg.content) > behavior.max_length:
-            msg.content = msg.content[: behavior.max_length] + "…"
-        return True
+    def _apply_page_preset(self) -> None:
+        preset = resolve_page_preset(self.cfg.ui.page_preset, self.store.home)
+        if preset is None and self.cfg.ui.page_preset != DEFAULT_PRESET_ID:
+            self.cfg.ui.page_preset = DEFAULT_PRESET_ID
+            preset = resolve_page_preset(DEFAULT_PRESET_ID, self.store.home)
+        for surface in (self.overlay.view, self.stream.surface):
+            surface.set_split_translations(self.cfg.translation.split_windows)
+            surface.set_preset(preset)
+            surface.set_zoom(self.cfg.ui.page_zoom / 100)
 
     def _set_status(self, key: str, **params) -> None:
         self._status_key = key
@@ -306,8 +255,7 @@ class MilkyApplication(QObject):
         cfg.window.x, cfg.window.y = geo.x(), geo.y()
         cfg.window.width, cfg.window.height = geo.width(), geo.height()
 
-        dialog = SettingsDialog(cfg, self.store, self.avatar_loader, None)
-        dialog.set_stream_width(self.overlay.view.width())
+        dialog = SettingsDialog(cfg, self.store)
         dialog.applied.connect(self.apply_config)
         dialog.feed_applied.connect(self.apply_feed_config)
         dialog.binding_requested.connect(self.binding.request_from_settings)
@@ -328,7 +276,7 @@ class MilkyApplication(QObject):
         self._persist()
 
     def apply_feed_config(self, url: str, token: str) -> None:
-        previous = self._feed_signature()
+        previous = (self._feed_signature(), self.cfg.feed.binding_room)
         feed = replace(self.cfg.feed, url=url, token=token, token_user_supplied=True, binding_room="")
         if not self.store.save(replace(self.cfg, feed=feed)):
             if self._settings is not None:
@@ -339,8 +287,9 @@ class MilkyApplication(QObject):
         self.cfg.feed = feed
         if self._settings is not None:
             self._settings.sync_binding_feed(feed)
-        if self._feed_signature() != previous:
-            self._reset_feed_scene()
+        if (self._feed_signature(), feed.binding_room) != previous:
+            self.feed.stop(reset_history=True)
+            self.scene.clear(new_instance="")
         self.start_feed()
 
     def reload_config(self) -> None:
@@ -349,29 +298,24 @@ class MilkyApplication(QObject):
     def _apply_config(self, cfg: AppConfig) -> None:
         old_feed = (self._feed_signature(), self.cfg.feed.binding_room)
         self.cfg = cfg
+        self.scene.set_behavior(cfg.behavior)
         set_language(cfg.ui.language)
         self.overlay.apply_config(cfg)
+        self._apply_page_preset()
         self._sync_stream_window()
-        if self._settings is not None:
-            self._settings.set_stream_width(self.overlay.view.width())
         self._apply_hotkeys()
         if (self._feed_signature(), cfg.feed.binding_room) != old_feed:
             self.binding.cancel()
             self._bound_token = ""
             self.feed.stop(reset_history=True)
-            self._reset_feed_scene()
+            self.scene.clear(new_instance="")
             self.start_feed()
         else:
             self._render_status()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        # OBS follows the view size during the resize, before the overlay saves its geometry.
-        if (
-            self._settings is not None
-            and watched is self.overlay.view
-            and event.type() == QEvent.Type.Resize
-        ):
-            self._settings.set_stream_width(event.size().width())
+        if watched is self.overlay.view and event.type() == QEvent.Type.Resize:
+            self.stream.sync()
         return super().eventFilter(watched, event)
 
     def _on_geometry_changed(self, rect) -> None:
@@ -392,12 +336,12 @@ class MilkyApplication(QObject):
         )
 
     def _on_font_delta(self, delta: int) -> None:
-        size = max(8, min(96, self.cfg.appearance.font_size + delta))
-        if size == self.cfg.appearance.font_size:
+        zoom = max(25, min(300, self.cfg.ui.page_zoom + delta * 5))
+        if zoom == self.cfg.ui.page_zoom:
             return
-        self.cfg.appearance.font_size = size
-        self.overlay.apply_config(self.cfg)
-        self.overlay.show_toast(f"{tr('appr.font_size')}: {size}px", 900)
+        self.cfg.ui.page_zoom = zoom
+        self._apply_page_preset()
+        self.overlay.show_toast(f"{tr('page.zoom')}: {zoom}%", 900)
         self._save_timer.start()
 
     def _on_hotkey(self, action: str) -> None:
@@ -472,8 +416,6 @@ class MilkyApplication(QObject):
 
     def _retranslate(self) -> None:
         self.overlay.setWindowTitle(tr("app.name"))
-        # 按新语言重绘在屏条目，包括原生表情占位和事件标签。
-        self.overlay.view.set_config(self.cfg)
         self._render_status()
         self._refresh_stream_menu_label()
         self._rebuild_tray()
@@ -615,24 +557,12 @@ class MilkyApplication(QObject):
         try:
             self.feed.stop()
             self.hotkeys.stop()
+            self.page_preferences.flush()
             self._persist()
         finally:
             self.stream.stop()
-            self.avatar_loader.close()
-            self.emote_loader.close()
             if self.tray is not None:
                 self.tray.hide()
-
-
-def _split(text: str) -> list[str]:
-    if not text:
-        return []
-    parts = []
-    for chunk in text.replace("，", ",").replace(";", ",").replace("；", ",").split(","):
-        chunk = chunk.strip()
-        if chunk:
-            parts.append(chunk)
-    return parts
 
 
 __all__ = ["MilkyApplication"]

@@ -1,0 +1,428 @@
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const defaults = { streamer: '', room: '', title: '', theme: 'acid', showMission: true, showSquad: true, showScene: true, effects: true };
+  const labels = {
+    chat: '弹幕', 'chat-mirror': '跨房弹幕', gift: '礼物', sc: '醒目留言', guard: '大航海',
+    like: '点赞', 'room-enter': '进入直播间', 'live-start': '开播', 'live-end': '下播',
+    'interaction-end': '互动场次结束', 'platform-event': '平台事件'
+  };
+  const guardNames = { 1: '总督', 2: '提督', 3: '舰长' };
+  const guardStyles = { 1: 'governor', 2: 'admiral', 3: 'captain' };
+  const feed = $('#feed');
+  const records = new Map();
+  const live = { room: '', title: '', streamer: '', label: '', source: '', sessionStart: 0, online: null };
+  const state = { consoleCloseTimer: null, lastFocusedElement: null };
+  const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 3 });
+  let config = { ...defaults };
+  let isObs = window.dmjSurface === 'obs';
+  let refreshId = 0;
+  let followTail = false;
+  let scrollAnchor = null;
+  let scrollOffset = 0;
+  let sections;
+
+  function element(tag, className, value) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined && value !== null) node.textContent = String(value);
+    return node;
+  }
+
+  function picture(url, cls, alt) {
+    if (!url) return null;
+    try {
+      const imageUrl = new URL(url);
+      if (imageUrl.protocol !== 'https:' || !/(^|\.)(hdslb\.com|biliimg\.com)$/i.test(imageUrl.hostname)) return null;
+      const image = element('img', cls);
+      image.alt = alt;
+      image.src = imageUrl.href;
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => image.remove(), { once: true });
+      return image;
+    } catch { return null; }
+  }
+
+  function appendIf(parent, child) {
+    if (child) parent.append(child);
+  }
+
+  function metadata(m) {
+    const meta = element('div', 'msg__meta');
+    if (m.type !== 'chat-mirror') {
+      appendIf(meta, picture(m.avatar, 'dmj-avatar', ''));
+      if (m.name) meta.append(element('b', 'msg__name', m.name));
+      if (guardNames[m.guardLevel]) meta.append(element('span', 'badge badge--' + guardStyles[m.guardLevel], guardNames[m.guardLevel]));
+      if (m.medalName) {
+        const medal = element('span', 'medal');
+        medal.append(element('b', '', m.medalName));
+        if (m.medalLevel) medal.append(element('span', '', m.medalLevel));
+        meta.append(medal);
+      }
+    } else {
+      meta.append(element('b', 'msg__name', labels[m.type]));
+    }
+    const when = new Date(m.serverTime);
+    if (m.serverTime != null && Number.isFinite(when.getTime())) {
+      const time = element('time', 'msg__time', when.toLocaleTimeString('zh-CN', { hour12: false }));
+      time.dateTime = when.toISOString();
+      meta.append(time);
+    }
+    return meta;
+  }
+
+  function eventText(m) {
+    switch (m.type) {
+      case 'gift': return (m.giftName || '礼物') + (m.count != null ? ' ×' + m.count : '');
+      case 'guard': return (guardNames[m.guardLevel] || '大航海') + (m.count != null ? ' ×' + m.count + m.guardUnit : '');
+      case 'like': return (m.text || '点赞') + (m.count != null ? ' ×' + m.count : '');
+      case 'live-start':
+      case 'live-end': return m.data.title || m.platform?.data?.title || '';
+      case 'platform-event': return m.text || m.platform?.cmd || m.data.command || '';
+      default: return m.text || '';
+    }
+  }
+
+  function card(m, animate) {
+    const isChat = m.type === 'chat' || m.type === 'chat-mirror';
+    const isSc = m.type === 'sc';
+    const row = element('article', isChat ? 'msg' : (isSc ? 'event event--sc' : 'event event--gift'));
+    if (animate && !m.history && !m.replay) row.classList.add('is-enter');
+    if (isSc) {
+      const price = element('div', 'sc__price');
+      price.append(element('small', '', 'SC'));
+      if (Number.isFinite(m.amount)) price.append(element('b', '', money.format(m.amount)));
+      row.append(price);
+    } else {
+      const icon = element('div', isChat ? 'msg__level' : 'event__icon');
+      const image = m.type === 'gift' ? picture(m.giftIcon, 'dmj-gift-icon', '') : null;
+      if (image) icon.append(image);
+      else if (m.type === 'gift') icon.innerHTML = GIFT_ICON;
+      else icon.append(element('small', '', isChat ? 'DM' : (labels[m.type] || '').slice(0, 2)));
+      row.append(icon);
+    }
+    const body = element('div', isChat ? 'msg__body' : 'event__main');
+    if (!isChat) body.append(element('div', 'event__kicker', labels[m.type] || m.type));
+    body.append(metadata(m));
+    const line = element('p', isChat ? 'msg__text' : 'event__line', eventText(m));
+    appendIf(line, picture(m.emojiImgUrl, 'dmj-emote', '表情'));
+    body.append(line);
+    const translation = m.displayTranslation;
+    if (translation && translation !== m.text) body.append(element('p', 'dmj-translation', translation));
+    if (isSc && m.displayEndsAt) {
+      const countdown = element('small', 'dmj-remaining');
+      countdown.dataset.dmjDeadline = String(m.displayEndsAt);
+      body.append(countdown);
+    }
+    row.append(body);
+    if (!isSc && Number.isFinite(m.amount)) {
+      const value = element('div', 'event__value');
+      value.append(element('small', '', '价值'), element('b', '', money.format(m.amount)));
+      row.append(value);
+    }
+    return row;
+  }
+
+  function captureScroll() {
+    if (refreshId) return;
+    followTail = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
+    scrollAnchor = followTail ? null : Array.from(feed.children).find(child => child.offsetTop + child.offsetHeight >= feed.scrollTop);
+    scrollOffset = scrollAnchor ? scrollAnchor.offsetTop - feed.scrollTop : 0;
+  }
+
+  function upsert(m, previous) {
+    if (m.type === 'sc' && m.displayEndsAt && m.displayEndsAt <= Date.now()) { remove(m); return; }
+    captureScroll();
+    const existing = records.get(m.key);
+    const node = sections.isNotice(m) ? null : card(m, !existing && !previous);
+    if (node) {
+      sections.decorate(m, node);
+      if (existing?.node) existing.node.replaceWith(node);
+      else feed.append(node);
+      if (scrollAnchor && scrollAnchor === existing?.node) scrollAnchor = node;
+    }
+    records.set(m.key, { m, node });
+    if (!m.history) {
+      const raw = m.platform?.data || {};
+      if (m.data.roomId || raw.room_id) live.room = String(m.data.roomId || raw.room_id);
+      if (m.source) live.source = m.source;
+      if (m.type === 'live-start' || m.type === 'live-end') {
+        live.label = m.type === 'live-start' ? '已开播' : '已下播';
+        if (m.data.title || raw.title) live.title = String(m.data.title || raw.title);
+        if (m.name) live.streamer = m.name;
+      }
+    }
+    scheduleRefresh();
+  }
+
+  function remove(m) {
+    const existing = records.get(m.key);
+    if (!existing) return;
+    captureScroll();
+    existing.node?.remove();
+    records.delete(m.key);
+    scheduleRefresh();
+  }
+
+  function reset() {
+    if (refreshId) cancelAnimationFrame(refreshId);
+    refreshId = 0;
+    records.clear();
+    feed.replaceChildren();
+    Object.assign(live, { room: '', title: '', streamer: '', label: '', source: '', sessionStart: 0, online: null });
+    showStatus(null);
+    followTail = true;
+    scrollAnchor = null;
+    scheduleRefresh();
+  }
+
+  function showStatus(frame) {
+    const transport = { no_token: '未配置令牌', connecting: '连接中', waiting_ready: '等待就绪', reconnecting: '正在重连', stopped: '已断开', error: '连接失败' }[frame?.transport];
+    const ready = Boolean(frame && !frame.transport);
+    const online = ready ? frame.online : null;
+    live.online = online;
+    live.sessionStart = ready ? frame.connectedSince : 0;
+    const value = transport || (online === true ? '上游在线' : online === false ? '上游离线' : '等待连接');
+    for (const id of ['linkText', 'footState', 'liveLabel', 'radarState', 'signalState', 'bridgeState'])
+      document.getElementById(id).textContent = value;
+    $('#linkSub').textContent = ready ? 'DMJ CONNECTED' : 'DMJ v1';
+    $('#radarInfo').textContent = ready ? 'DMJ 已连接' : 'DMJ v1';
+    $('#bridgeDot').className = 'status-dot ' + (online ? 'status-dot--live' : 'is-warn');
+    tickClock();
+  }
+
+  function updateSidebars(ordered) {
+    const items = ordered.map(x => x.m);
+    const chats = items.filter(m => m.type === 'chat' || m.type === 'chat-mirror').length;
+    const support = items.filter(m => ['gift', 'guard', 'sc'].includes(m.type));
+    $('#likeCount').textContent = items.reduce((sum, m) => sum + (m.type === 'like' && Number.isFinite(m.count) ? m.count : 0), 0).toLocaleString();
+    $('#totalComms').textContent = chats.toLocaleString();
+    $('#crewValue').textContent = items.filter(m => m.type === 'guard').length.toLocaleString();
+    $('#msgCount').textContent = $('#listSize').textContent = items.length.toLocaleString();
+    const last = items[items.length - 1];
+    const lastLabel = last ? (labels[last.type] || last.type) : '等待直播间事件';
+    $('#ticker').textContent = $('#lastEvent').textContent = lastLabel;
+    const mix = $('#mix');
+    mix.replaceChildren();
+    for (const [label, count] of [['弹幕', chats], ['支援', support.length], ['其他事件', items.length - chats - support.length]]) {
+      const group = element('div', 'sidequest');
+      const header = element('div', 'sidequest__row');
+      header.append(element('span', '', label), element('b', '', count));
+      const track = element('div', 'progress progress--slim');
+      const bar = element('i');
+      bar.style.width = (items.length ? 100 * count / items.length : 0) + '%';
+      track.append(bar);
+      group.append(header, track);
+      mix.append(group);
+    }
+    const list = $('#supportList');
+    list.replaceChildren();
+    const recent = support.slice(-3).reverse();
+    if (!recent.length) list.append(element('p', 'dmj-empty', '等待礼物、醒目留言或上舰'));
+    recent.forEach((m, i) => {
+      const row = element('div', i ? 'squad__row' : 'squad__row squad__row--first');
+      const avatar = element('span', 'squad__avatar', (m.name || '·').slice(0,1));
+      const face = picture(m.avatar, 'dmj-avatar', '');
+      if (face) avatar.replaceChildren(face);
+      const info = element('div', 'squad__info');
+      const name = element('div', 'squad__name');
+      name.append(element('b', '', m.name || labels[m.type]));
+      info.append(name, element('small', '', m.giftName || labels[m.type]));
+      row.append(element('span','squad__rank', String(i + 1).padStart(2,'0')), avatar, info);
+      if (Number.isFinite(m.amount)) row.append(element('span','squad__score', money.format(m.amount)));
+      list.append(row);
+    });
+    updateTitle();
+  }
+
+  function scheduleRefresh() {
+    if (refreshId) return;
+    refreshId = requestAnimationFrame(() => {
+      refreshId = 0;
+      const ordered = Array.from(records.values());
+      while (ordered.length > 150) {
+        const oldest = ordered.shift();
+        oldest.node?.remove();
+        records.delete(oldest.m.key);
+      }
+      if (followTail) feed.scrollTop = feed.scrollHeight;
+      else if (scrollAnchor?.isConnected) feed.scrollTop = scrollAnchor.offsetTop - scrollOffset;
+      updateSidebars(ordered);
+      tickClock();
+    });
+  }
+
+  function updateTitle() {
+    const name = config.streamer || live.streamer || '战术终端';
+    $('#brandName').replaceChildren(document.createTextNode(name + ' '), element('span', '', 'NIGHTFALL'));
+    $('#roomLabel').textContent = 'ROOM / ' + (live.room || config.room || '—');
+    $('#streamTitle').textContent = config.title || live.title || '弹幕通讯';
+    $('#liveState').textContent = live.label || 'DMJ v1';
+    $('#sourceName').textContent = live.source || '—';
+  }
+
+  function readConfig(saved = window.MilkyPreferences?.get()) {
+    try {
+      if (!saved || typeof saved !== 'object') return;
+      for (const [key, fallback] of Object.entries(defaults)) {
+        if (typeof saved[key] === typeof fallback) config[key] = saved[key];
+      }
+      if (!['acid', 'pink', 'cyan'].includes(config.theme)) config.theme = 'acid';
+    } catch { /* session settings still work without browser storage */ }
+  }
+
+  function applyConfig() {
+    document.documentElement.dataset.theme = config.theme;
+    document.body.classList.toggle('no-scene', !config.showScene);
+    document.body.classList.toggle('fx-off', !config.effects);
+    document.body.classList.toggle('hide-mission', !config.showMission);
+    document.body.classList.toggle('hide-squad', !config.showSquad);
+    $$('[data-toggle]').forEach(button => button.setAttribute('aria-pressed', String(config[button.dataset.toggle])));
+    $$('.swatch').forEach(button => button.setAttribute('aria-pressed', String(config.theme === button.dataset.theme)));
+    $('#nameInput').value = config.streamer;
+    $('#titleInput').value = config.title;
+    $('#roomInput').value = config.room;
+    updateTitle();
+  }
+
+  function saveConfig() {
+    window.MilkyPreferences?.set({ ...config });
+  }
+
+  function tickClock() {
+    const now = new Date();
+    $('#clockMain').textContent = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    $('#clockSeconds').textContent = ':' + pad2(now.getSeconds());
+    $('#elapsed').textContent = live.sessionStart ? formatElapsed((now.getTime() - live.sessionStart) / 1000) : '--:--:--';
+  }
+
+  /* Original NIGHTFALL artwork, drawer and canvas scale. */
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function formatElapsed(seconds) {
+    const safe = Math.max(0, Math.floor(seconds));
+    return `${pad2(Math.floor(safe / 3600))}:${pad2(Math.floor((safe % 3600) / 60))}:${pad2(safe % 60)}`;
+  }
+
+  const GIFT_ICON = `
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M3.8 9.4h16.4v10.1H3.8V9.4Z" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M2.8 5.6h18.4v3.8H2.8V5.6Zm9.2 0V19.5" stroke="currentColor" stroke-width="1.2"/>
+      <path d="M12 5.6c-2 0-5.2-.7-5.2-2.6 0-1.9 3-2 4.4.2L12 5.6Zm0 0c2 0 5.2-.7 5.2-2.6 0-1.9-3-2-4.4.2L12 5.6Z" stroke="currentColor" stroke-width="1.2"/>
+    </svg>`;
+
+  function openConsole() {
+    if (isObs) return;
+
+    const consoleEl = $('#console');
+    const scrim = $('#scrim');
+    const trigger = $('#settingsToggle');
+    if (!consoleEl || !scrim) return;
+
+    if (state.consoleCloseTimer) {
+      clearTimeout(state.consoleCloseTimer);
+      state.consoleCloseTimer = null;
+    }
+
+    state.lastFocusedElement = document.activeElement;
+    scrim.hidden = false;
+    consoleEl.hidden = false;
+    document.body.classList.add('console-open');
+    if (trigger) trigger.setAttribute('aria-expanded', 'true');
+
+    requestAnimationFrame(() => {
+      scrim.classList.add('is-open');
+      consoleEl.classList.add('is-open');
+      const closeButton = $('#consoleClose');
+      if (closeButton) closeButton.focus({ preventScroll: true });
+    });
+  }
+
+  function closeConsole() {
+    const consoleEl = $('#console');
+    const scrim = $('#scrim');
+    const trigger = $('#settingsToggle');
+    if (!consoleEl || !scrim) return;
+
+    scrim.classList.remove('is-open');
+    consoleEl.classList.remove('is-open');
+    document.body.classList.remove('console-open');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
+
+    state.consoleCloseTimer = window.setTimeout(() => {
+      consoleEl.hidden = true;
+      scrim.hidden = true;
+      state.consoleCloseTimer = null;
+      if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === 'function') {
+        state.lastFocusedElement.focus({ preventScroll: true });
+      }
+    }, 380);
+  }
+
+  function trapConsoleFocus(event) {
+    if (event.key !== 'Tab') return;
+    const consoleEl = $('#console');
+    if (!consoleEl || consoleEl.hidden) return;
+
+    const focusable = $$('button, input, [href], select, textarea, [tabindex]:not([tabindex="-1"])', consoleEl)
+      .filter((element) => !element.disabled && !element.hidden && element.offsetParent !== null);
+
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function fitStage() {
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    document.documentElement.style.setProperty('--stage-scale', String(scale));
+  }
+
+  $('#settingsToggle').addEventListener('click', openConsole);
+  $('#consoleClose').addEventListener('click', closeConsole);
+  $('#scrim').addEventListener('click', closeConsole);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('console-open')) closeConsole();
+    trapConsoleFocus(event);
+  });
+  $$('[data-toggle]').forEach(button => button.addEventListener('click', () => {
+    config[button.dataset.toggle] = !config[button.dataset.toggle]; applyConfig(); saveConfig();
+  }));
+  $$('.swatch').forEach(button => button.addEventListener('click', () => {
+    config.theme = button.dataset.theme; applyConfig(); saveConfig();
+  }));
+  for (const [id,key] of [['nameInput','streamer'], ['titleInput','title'], ['roomInput','room']]) {
+    document.getElementById(id).addEventListener('input', event => {
+      config[key] = event.target.value; updateTitle(); saveConfig();
+    });
+  }
+  window.addEventListener('dmj-preferences', event => { readConfig(event.detail); applyConfig(); });
+  feed.addEventListener('scroll', () => feed.classList.toggle('is-scrolled', feed.scrollTop > 4), { passive:true });
+  window.addEventListener('resize', fitStage, { passive: true });
+  function setSurface() {
+    isObs = window.dmjSurface === 'obs';
+    document.body.classList.toggle('is-obs', isObs);
+    $('#surface').textContent = isObs ? 'OBS' : '主播端';
+  }
+  function subscribe() {
+    if (!window.MilkyDMJ) return;
+    setSurface();
+    sections = window.MilkyMessageSections.mount(feed, (m, quiet) => card(m, !quiet));
+    window.MilkyDMJ.subscribe({ reset, status: showStatus, upsert, remove });
+  }
+  readConfig(); applyConfig(); setSurface(); fitStage(); reset();
+  if (window.MilkyDMJ) subscribe();
+  else window.addEventListener('DOMContentLoaded', subscribe, { once:true });
+  window.setInterval(tickClock, 1000);
+})();

@@ -1,29 +1,17 @@
-"""供 OBS 窗口采集的观众侧画面。
-
-主播窗与推流窗共享消息、排版宽度和动画时钟。推流窗使用观众侧布局，
-在自己的逻辑画布内绘制互动分区、实时弹幕和 HUD 边角。启用译文分窗时，
-主播看日文译文，观众看中文译文。
-
-窗口保持不透明，OBS 可以用色度键去除用户设置的底色。
-保留普通 Qt.Window 标识，使推流窗出现在 OBS 的窗口采集列表里。
-"""
+"""OBS 采集窗口：使用与主浮窗同一套网页预设和 DMJ 场次。"""
 
 from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import QPoint, QRect, QTimer, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
 
 from ..config import AppConfig
 from ..i18n import tr
-from .danmaku_view import DanmakuView
+from .page_surface import PageSurface
 
-# 与主窗的动画节拍对齐，滚动与淡出才能同步
-SYNC_MS = 33
-# 主窗静止时不重绘，这里每 N 帧兜底刷一次，避免哪个动作没触发重绘就卡住画面
-FORCE_EVERY = 15
 # 隐身时的窗口不透明度：亮背景上基本看不出这一块，但仍算「在屏幕上」，
 # DWM 会继续更新它的合成表面（OBS 采集的就是这份表面）
 GHOST_OPACITY = 0.01
@@ -59,14 +47,17 @@ class StreamWindow(QWidget):
     hide_requested = Signal()
     settings_requested = Signal()
 
-    def __init__(self, view: DanmakuView, cfg: AppConfig) -> None:
+    def __init__(self, view: PageSurface, cfg: AppConfig) -> None:
         super().__init__(None)
         self._view = view
         self._cfg = cfg
         self._bg = QColor("#000000")
         self._drag_offset: QPoint | None = None
-        self._seq = -1
-        self._tick = 0
+        self.surface = PageSurface(view.scene, view.preferences, "obs", self)
+        self.surface.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.surface)
         self._ghost = False
         self._cloaked = False
         self._geometry_initialized = False
@@ -81,9 +72,6 @@ class StreamWindow(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
         self.setMinimumSize(200, 120)
 
-        self._timer = QTimer(self)
-        self._timer.setInterval(SYNC_MS)
-        self._timer.timeout.connect(self.sync)
 
         self.apply_config(cfg)
 
@@ -92,7 +80,6 @@ class StreamWindow(QWidget):
         self._cfg = cfg
         color = QColor(str(cfg.appearance.stream_bg))
         self._bg = color if color.isValid() else QColor("#000000")
-        self._bg.setAlpha(255)  # 为 OBS 绘制完整、不透明的色度键底板。
         self.setWindowTitle(f"{tr('app.name')} · {tr('stream.name')}")
         # 排版坐标是按主窗视图算的，尺寸必须一致，否则译文会错位
         if self._view.width() > 0 and self.size() != self._view.size():
@@ -134,23 +121,12 @@ class StreamWindow(QWidget):
             self.set_geometry_from_config()
         self.show()
         self.sync()
-        if not self._timer.isActive():
-            self._timer.start()
         self.raise_()
 
     def stop(self) -> None:
-        self._timer.stop()
         self.set_cloak(False)
         self.set_ghost(False)
         self.hide()
-
-    def showEvent(self, event) -> None:  # noqa: N802
-        super().showEvent(event)
-        self._view.set_stream_visible(True)
-
-    def hideEvent(self, event) -> None:  # noqa: N802
-        super().hideEvent(event)
-        self._view.set_stream_visible(False)
 
     # ---- 隐身：本地看不见，但仍在屏幕上参与合成 ----
     @property
@@ -238,23 +214,11 @@ class StreamWindow(QWidget):
         if self._view.size().isValid() and not self._view.size().isEmpty():
             if self._view.size() != self.size():
                 self.resize(self._view.size())
-        # 画面没有变化时减少重绘，静止时靠 FORCE_EVERY 兜底。
-        self._tick += 1
-        seq = self._view.paint_seq
-        if seq == self._seq and self._tick % FORCE_EVERY:
-            return
-        self._seq = seq
-        self.update()
 
-    # ------------------------------------------------------------------
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
-        try:
-            painter.fillRect(self.rect(), self._bg)
-            # 与设置里的 OBS 预览共用逻辑坐标和分区，观众侧没有主播工具栏。
-            self._view.paint_content(painter, target="stream")
-        finally:
-            painter.end()
+        painter.fillRect(self.rect(), self._bg)
+        painter.end()
 
     # ---- 拖动：整个窗口都可以拖，拖完由 app 记住位置 ----
     def mousePressEvent(self, event) -> None:  # noqa: N802

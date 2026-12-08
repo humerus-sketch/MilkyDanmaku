@@ -127,7 +127,7 @@ class ExternalFeedConfig:
     token: str = field(default=DEFAULT_FEED_TOKEN, repr=False)
     max_delay: int = 30
     token_user_supplied: bool = False
-    binding_room: str = ""  # 自动绑定按服务地址和房间从系统凭据库读取令牌。
+    binding_room: str = ""  # 绑定凭据按服务地址和房间保存在系统凭据库。
 
 @dataclass
 class WindowConfig:
@@ -200,7 +200,7 @@ class AppearanceConfig:
     bubble_color: str = "#CBD6FF"
     bubble_opacity: int = 90
     bubble_radius: int = 14
-    bubble_style: str = "swoosh"  # 默认柔和圆角，见 renderer.DEFAULT_BUBBLE_STYLE
+    bubble_style: str = "swoosh"  # 默认柔和圆角（旧配置兼容字段）
     bubble_tail: bool = True
     # 像素字体：内置 Zpix 点阵字，字号自动吸附到 12 的倍数并关闭文字抗锯齿
     pixel_font: bool = False
@@ -320,6 +320,8 @@ class BehaviorConfig:
 
 @dataclass
 class UIConfig:
+    page_preset: str = "gemini"
+    page_zoom: int = 100
     language: str = "zh"  # zh | ja
     first_run: bool = True
 
@@ -444,10 +446,12 @@ def _coerce(current: Any, value: Any) -> tuple[bool, Any]:
 
 def normalize_bubble_style(value: Any) -> str:
     """把款式名收敛成当前存在的款式；已下线或认不出的落回默认款。"""
-    from .ui.renderer import BUBBLE_STYLES, DEFAULT_BUBBLE_STYLE
-
+    legacy_names = {
+        "swoosh", "neko", "sticker", "tuck", "px_frame", "px_dotted",
+        "px_capsule", "px_title", "px_dark", "px_tag", "px_blue", "px_blue_tag",
+    }
     name = str(value or "").strip()
-    return name if name in BUBBLE_STYLES else DEFAULT_BUBBLE_STYLE
+    return name if name in legacy_names else AppearanceConfig.bubble_style
 
 
 def _is_legacy_feed_token(value: Any) -> bool:

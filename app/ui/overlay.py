@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
-from PySide6.QtWidgets import QMenu, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QMenu, QVBoxLayout, QWidget
 
 # 分层窗口（WA_TranslucentBackground）在 Windows 上按像素 alpha 做命中测试：
 # 完全透明的像素会把鼠标直接漏给桌面。所以编辑态必须铺一层「肉眼看不见但
@@ -25,9 +25,9 @@ _SWP_FRAMECHANGED = 0x0020
 
 from ..config import AppConfig
 from ..i18n import tr
-from ..models import DanmakuMessage
-from .avatar import AvatarLoader
-from .danmaku_view import DanmakuView
+from .page_preferences import PagePreferences
+from .page_scene import PageScene
+from .page_surface import PageSurface
 
 EDGE_NONE = 0
 EDGE_LEFT = 1
@@ -56,8 +56,8 @@ class OverlayWindow(QWidget):
     def __init__(
         self,
         cfg: AppConfig,
-        avatar_loader: AvatarLoader,
-        emote_loader: AvatarLoader | None = None,
+        scene: PageScene,
+        preferences: PagePreferences,
     ) -> None:
         super().__init__(None)
         self._cfg = cfg
@@ -70,7 +70,6 @@ class OverlayWindow(QWidget):
         # 右边框会瞬间弹出一个窗口宽度。
         self._resize_start_pos = QPoint()
         self._status_text = ""
-        self._toast_text = ""
         # 推流窗那一项的菜单文案；None 表示当前配置下没有推流窗，不显示该项
         self._stream_menu_label: str | None = None
         # 「拖窗口请按住顶部那一条」只提示一次，免得每次点弹幕都刷
@@ -78,7 +77,6 @@ class OverlayWindow(QWidget):
         self._applied_flags: tuple[bool, bool, bool] | None = None
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
-        self._toast_timer.timeout.connect(self._clear_toast)
 
         self.setWindowTitle(tr("app.name"))
         # 透明分层窗口：必须在下一次属性变更前定好，之后改要重建窗口
@@ -87,11 +85,22 @@ class OverlayWindow(QWidget):
         self.setMinimumSize(240, 160)
         self.setMouseTracking(True)
 
-        self.view = DanmakuView(cfg, avatar_loader, emote_loader, self)
+        self.view = PageSurface(scene, preferences, "overlay", self)
+        self.view.menu_requested.connect(self._show_menu)
+        self.view.clear_requested.connect(self.clear_requested.emit)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.view)
+        self._toast = QLabel(self)
+        self._toast.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._toast.setTextFormat(Qt.PlainText)
+        self._toast.setAlignment(Qt.AlignCenter)
+        self._toast.setWordWrap(True)
+        self._toast.setStyleSheet("background: rgba(20,22,30,220); color: white; "
+                                 "border-radius: 8px; padding: 6px 12px; font-size: 14px; font-weight: bold;")
+        self._toast.hide()
+        self._toast_timer.timeout.connect(self._toast.hide)
 
         self._apply_window_flags()
         self.apply_config(cfg, initial=True)
@@ -113,7 +122,7 @@ class OverlayWindow(QWidget):
             flags |= Qt.WindowTransparentForInput
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, self._cfg.window.click_through)
-        self.view.set_top_inset(self._status_inset() if self._chrome_visible() else 0)
+        self._set_page_margins()
         self._applied_flags = (
             self._cfg.window.always_on_top,
             self._cfg.window.click_through,
@@ -228,7 +237,6 @@ class OverlayWindow(QWidget):
             self.setGeometry(cfg.window.x, cfg.window.y, cfg.window.width, cfg.window.height)
         elif self.width() != cfg.window.width or self.height() != cfg.window.height:
             self.resize(cfg.window.width, cfg.window.height)
-        self.view.set_config(cfg)
         self.update()
 
     def _place_default(self, width: int, height: int) -> None:
@@ -242,18 +250,14 @@ class OverlayWindow(QWidget):
         y = area.bottom() - height - 60
         self.setGeometry(max(area.left(), x), max(area.top(), y), width, height)
 
-    def add_message(self, msg: DanmakuMessage) -> None:
-        self.view.add_message(msg)
-
-    def clear(self) -> None:
-        self.view.clear()
+    def _set_page_margins(self) -> None:
+        border = 6 if self._chrome_visible() else 0
+        top = self._status_inset() if self._chrome_visible() else 0
+        self.layout().setContentsMargins(border, top, border, border)
 
     def set_status(self, text: str) -> None:
         if text != self._status_text:
             self._status_text = text
-            self.view.set_top_inset(
-                self._status_inset() if (text and self._chrome_visible()) else 0
-            )
             self.update()
 
     def set_stream_menu_label(self, label: str | None) -> None:
@@ -261,13 +265,17 @@ class OverlayWindow(QWidget):
         self._stream_menu_label = label or None
 
     def show_toast(self, text: str, duration: int = 1800) -> None:
-        self._toast_text = text
+        self._toast.setText(text)
+        self._place_toast()
+        self._toast.show()
+        self._toast.raise_()
         self._toast_timer.start(duration)
-        self.update()
 
-    def _clear_toast(self) -> None:
-        self._toast_text = ""
-        self.update()
+    def _place_toast(self) -> None:
+        self._toast.setMaximumWidth(max(1, self.width() - 16))
+        self._toast.adjustSize()
+        self._toast.move((self.width() - self._toast.width()) // 2,
+                         self._status_inset() + 4 if self._chrome_visible() else 8)
 
     @property
     def click_through(self) -> bool:
@@ -354,23 +362,6 @@ class OverlayWindow(QWidget):
             painter.setPen(QColor(210, 235, 255))
             painter.drawText(text_rect, Qt.AlignCenter, self._status_text)
 
-        if self._toast_text:
-            # 提示条不受穿透影响：切穿透时边框会整块隐藏，这条提示是唯一的反馈，
-            # 不然按了热键却「什么都没发生」，很容易以为自己把窗口弄丢了。
-            font = QFont(self._cfg.appearance.font_family)
-            font.setPixelSize(14)
-            font.setBold(True)
-            painter.setFont(font)
-            metrics = painter.fontMetrics()
-            text_rect = metrics.boundingRect(self._toast_text).adjusted(-14, -8, 14, 8)
-            # 顶部有状态栏时把提示条往下让一行，避免压住「已连接 · 房间 xxx」
-            center_y = 34 if not self._status_text else min(self.height() - 22, 34 + 26)
-            text_rect.moveCenter(QPoint(self.width() // 2, center_y))
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(20, 22, 30, 210))
-            painter.drawRoundedRect(text_rect, 10, 10)
-            painter.setPen(QColor(255, 255, 255, 240))
-            painter.drawText(text_rect, Qt.AlignCenter, self._toast_text)
         painter.end()
 
     def _edges_at(self, pos: QPoint) -> int:
@@ -505,6 +496,8 @@ class OverlayWindow(QWidget):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
+        if self._toast.isVisible():
+            self._place_toast()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -525,11 +518,7 @@ class OverlayWindow(QWidget):
             self.font_size_delta.emit(delta)
             event.accept()
             return
-        # 普通滚轮：往回翻历史弹幕（上滚看更早的），翻到保留条数的最旧一条为止；
-        # 已经翻到底/翻到头时不 accept，交给上层，免得吃掉别人的滚轮
-        steps = event.angleDelta().y() / 120.0
-        if steps and self.view.scroll_history(steps):
-            event.accept()
+        super().wheelEvent(event)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if self.click_through:
@@ -537,19 +526,9 @@ class OverlayWindow(QWidget):
         if event.button() == Qt.LeftButton:
             self.settings_requested.emit()
 
-    def _build_menu(self, message: DanmakuMessage | None = None) -> QMenu:
+    def _build_menu(self) -> QMenu:
         """菜单单独建：动作各自连信号，选完不用再按对象比对。"""
         menu = QMenu(self)
-        pinned = self.view.pinned_message()
-        if message is not None and (pinned is None or pinned.msg_id != message.msg_id):
-            key = "menu.pin_message" if pinned is None else "menu.replace_pin"
-            act_pin = menu.addAction(tr(key))
-            act_pin.triggered.connect(lambda: self.view.pin_message(message))
-        if pinned is not None:
-            act_unpin = menu.addAction(tr("menu.unpin_message"))
-            act_unpin.triggered.connect(self.view.unpin_message)
-        if message is not None or pinned is not None:
-            menu.addSeparator()
         act_settings = menu.addAction(tr("tray.settings"))
         act_settings.triggered.connect(lambda: self.settings_requested.emit())
         act_edit = menu.addAction(
@@ -574,9 +553,4 @@ class OverlayWindow(QWidget):
         return menu
 
     def _show_menu(self, global_pos: QPoint) -> None:
-        message = self.view.pinnable_message_at(self.view.mapFromGlobal(global_pos))
-        menu = self._build_menu(message)
-        try:
-            menu.exec(global_pos)
-        finally:
-            menu.deleteLater()
+        self._build_menu().exec(global_pos)

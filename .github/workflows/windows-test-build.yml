@@ -37,8 +37,13 @@ jobs:
             'MilkyDanmaku.exe',
             '_internal/python313.dll',
             '_internal/assets/icon.png',
+            '_internal/assets/dmj-page.js',
             '_internal/PySide6/plugins/platforms/qwindows.dll'
           )
+          foreach ($id in @('gemini', 'dsh', 'claude', 'gpt')) {
+            $required += "_internal/assets/page_presets/$id/manifest.json"
+            $required += "_internal/assets/page_presets/$id/index.html"
+          }
           foreach ($path in $required) {
             $file = Get-Item -LiteralPath (Join-Path $root $path) -ErrorAction Stop
             if ($file.PSIsContainer -or $file.Length -le 0) {
@@ -46,10 +51,24 @@ jobs:
             }
           }
 
+          $qtRoot = Join-Path $root '_internal/PySide6'
+          foreach ($name in @('QtWebEngineProcess.exe', 'qtwebengine_resources.pak', 'icudtl.dat')) {
+            $found = Get-ChildItem -LiteralPath $qtRoot -Recurse -File -Filter $name |
+              Where-Object { $_.Length -gt 0 } | Select-Object -First 1
+            if (!$found) { throw "Missing Qt WebEngine runtime file $name" }
+          }
+          if (Test-Path -LiteralPath 'assets/page_presets') {
+            foreach ($entry in Get-ChildItem -LiteralPath 'assets/page_presets' -Recurse -File) {
+              $relative = [IO.Path]::GetRelativePath($PWD.Path, $entry.FullName)
+              $packed = Get-Item -LiteralPath (Join-Path "$root/_internal" $relative) -ErrorAction Stop
+              if ($packed.Length -ne $entry.Length) { throw "Incomplete page asset $relative" }
+            }
+          }
+
           $exe = Join-Path $root 'MilkyDanmaku.exe'
           $members = pyi-archive_viewer --list --recursive --brief $exe
           if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect packaged modules' }
-          foreach ($module in @('app.feeds.dmj_feed', 'app.feeds.dmj_history')) {
+          foreach ($module in @('app.feeds.dmj_feed', 'app.feeds.dmj_history', 'app.page_presets')) {
             if ($module -notin $members.Trim()) {
               throw "Missing packaged module $module"
             }

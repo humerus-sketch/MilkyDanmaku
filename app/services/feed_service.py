@@ -12,19 +12,21 @@ from PySide6.QtCore import QObject, Qt, Signal, Slot
 
 from ..config import ExternalFeedConfig
 from ..feeds.dmj_feed import DmjFeedClient
-from ..feeds.dmj_history import ChatHistoryCursor
-from ..models import KIND_SUPER_CHAT, ChatBackfill, DanmakuMessage, SuperChatDeletion
+from ..feeds.dmj_history import ChatHistoryCursor, sequence_number
+from ..models import KIND_SUPER_CHAT, ChatBackfill, DanmakuMessage, DmjPageEvent, SuperChatDeletion
 from ..utils.logger import get_logger
 
 log = get_logger("service.feed")
 
-FeedEvent = DanmakuMessage | SuperChatDeletion | ChatBackfill | dict[str, Any]
+FeedEvent = DanmakuMessage | SuperChatDeletion | ChatBackfill | DmjPageEvent | dict[str, Any]
 _GUI_MESSAGE_LIMIT = 120
 _GUI_SPECIAL_LIMIT = 120
 _GUI_BATCH = 48
+_RECALL_LIMIT = 4096
 
 
 class FeedService(QObject):
+    frame_received = Signal(object)  # DMJ v1 信封，附加 history 布尔值
     message_received = Signal(object)  # DanmakuMessage
     sc_deleted = Signal(object)  # SuperChatDeletion
     history_received = Signal(object)  # ChatBackfill
@@ -45,6 +47,8 @@ class FeedService(QObject):
         self._pending_messages: deque[int] = deque()
         self._pending_special: deque[int] = deque()
         self._last_event_number = 0
+        self._page_instance = ""
+        self._recalled_sc: OrderedDict[str, None] = OrderedDict()
         self.frames = 0
         self.messages = 0
         self.last_error = ""
@@ -63,6 +67,8 @@ class FeedService(QObject):
             if history_config != self._history_config:
                 self._history_config = history_config
                 self._history_cursor = ChatHistoryCursor()
+                self._page_instance = ""
+                self._recalled_sc.clear()
             history_cursor = self._history_cursor.copy()
             self.frames = 0
             self.messages = 0
@@ -86,6 +92,8 @@ class FeedService(QObject):
             if reset_history:
                 self._history_config = None
                 self._history_cursor = ChatHistoryCursor()
+                self._page_instance = ""
+                self._recalled_sc.clear()
             loop, task = self._loop, self._task
             self._loop = None
             self._task = None
@@ -116,6 +124,7 @@ class FeedService(QObject):
                 token,
                 on_event=lambda event: self._queue_event(generation, "", event),
                 on_status=lambda state, detail: self._queue_event(generation, state, detail),
+                include_page_events=True,
                 max_delay=max_delay,
                 history_cursor=history_cursor,
                 backfill_state=self._get_backfill_state,
@@ -147,6 +156,20 @@ class FeedService(QObject):
             self._task = asyncio.current_task()
         await client.run()
 
+    def _message_queue(self, event: FeedEvent) -> tuple[deque[int], int] | None:
+        if isinstance(event, DanmakuMessage):
+            special = event.is_special()
+        elif isinstance(event, DmjPageEvent):
+            event_type = event.frame["type"]
+            if event_type in ("live-start", "live-end", "interaction-end", "sc-delete"):
+                return None
+            special = event_type in ("gift", "guard", "sc")
+        else:
+            return None
+        if special:
+            return self._pending_special, _GUI_SPECIAL_LIMIT
+        return self._pending_messages, _GUI_MESSAGE_LIMIT
+
     def _queue_event(self, generation: int, state: str, event: FeedEvent) -> None:
         with self._lock:
             if generation != self._generation:
@@ -156,11 +179,9 @@ class FeedService(QObject):
             wake = not self._pending_events
             self._last_event_number += 1
             number = self._last_event_number
-            if isinstance(event, DanmakuMessage):
-                if event.is_special():
-                    pending, limit = self._pending_special, _GUI_SPECIAL_LIMIT
-                else:
-                    pending, limit = self._pending_messages, _GUI_MESSAGE_LIMIT
+            queue = self._message_queue(event)
+            if queue is not None:
+                pending, limit = queue
                 if len(pending) >= limit:
                     self._pending_events.pop(pending.popleft())
                 pending.append(number)
@@ -177,12 +198,16 @@ class FeedService(QObject):
         kept: deque[int] = deque()
         for number in self._pending_special:
             _, message = self._pending_events[number]
-            if (
-                isinstance(message, DanmakuMessage)
-                and message.kind == KIND_SUPER_CHAT
-                and message.instance_id == event.instance_id
-                and message.sc_id in recalled
-            ):
+            if isinstance(message, DanmakuMessage):
+                matches = (message.kind == KIND_SUPER_CHAT and message.instance_id == event.instance_id
+                           and message.sc_id in recalled)
+            elif isinstance(message, DmjPageEvent):
+                frame = message.frame
+                matches = (frame["type"] == "sc" and frame["instanceId"] == event.instance_id
+                           and str(frame["data"].get("scId", "")).strip() in recalled)
+            else:
+                matches = False
+            if matches:
                 self._pending_events.pop(number)
             else:
                 kept.append(number)
@@ -196,9 +221,9 @@ class FeedService(QObject):
             batch: list[tuple[str, FeedEvent]] = []
             for _ in range(min(_GUI_BATCH, len(self._pending_events))):
                 _, (state, event) = self._pending_events.popitem(last=False)
-                if isinstance(event, DanmakuMessage):
-                    pending = self._pending_special if event.is_special() else self._pending_messages
-                    pending.popleft()
+                queue = self._message_queue(event)
+                if queue is not None:
+                    queue[0].popleft()
                 batch.append((state, event))
             more = bool(self._pending_events)
         try:
@@ -217,11 +242,17 @@ class FeedService(QObject):
             self._remember_delivered(state, event)
         if isinstance(event, DanmakuMessage):
             self.message_received.emit(event)
+            self._emit_page_frame(event.raw)
+        elif isinstance(event, DmjPageEvent):
+            self._emit_page_frame(event.frame)
         elif isinstance(event, SuperChatDeletion):
             self.sc_deleted.emit(event)
+            self._emit_page_frame(event.frame)
         elif isinstance(event, ChatBackfill):
             if event.messages or event.truncated:
                 self.history_received.emit(event)
+            for message in event.messages:
+                self._emit_page_frame(message.raw, history=True)
         else:
             if state == "error":
                 self.last_error = str(event.get("message") or "")
@@ -229,12 +260,44 @@ class FeedService(QObject):
             elif state == "ready":
                 self.last_error = ""
             self.status_changed.emit(state, event)
+            if state in ("ready", "status"):
+                self._emit_page_frame({"version": 1, "type": state, **event})
+
+    def _emit_page_frame(self, frame: dict[str, Any], *, history: bool = False) -> None:
+        instance, event_type = frame.get("instanceId"), frame.get("type")
+        if not instance:
+            return
+        if event_type in ("ready", "status"):
+            if self._page_instance != instance:
+                self._page_instance = instance
+                self._recalled_sc.clear()
+        elif instance != self._page_instance:
+            return
+        elif event_type == "sc-delete":
+            ids = frame["data"].get("scIds")
+            if isinstance(ids, list):
+                for value in ids:
+                    if type(value) not in (int, str):
+                        continue
+                    key = str(value).strip()
+                    if key:
+                        self._recalled_sc[key] = None
+                        self._recalled_sc.move_to_end(key)
+                while len(self._recalled_sc) > _RECALL_LIMIT:
+                    self._recalled_sc.popitem(last=False)
+        elif event_type == "sc" and str(frame["data"].get("scId", "")).strip() in self._recalled_sc:
+            return
+        self.frame_received.emit({**frame, "history": history})
 
     def _remember_delivered(self, state: str, event: FeedEvent) -> None:
         if isinstance(event, dict) and state in ("ready", "status"):
             self._history_cursor.apply_status(state, event["instanceId"], event["serverTime"])
         elif isinstance(event, DanmakuMessage) and event.instance_id == self._history_cursor.instance_id:
             self._history_cursor.claim(event.sequence)
+        elif isinstance(event, DmjPageEvent):
+            frame = event.frame
+            if frame["instanceId"] == self._history_cursor.instance_id and frame["type"] in ("chat", "chat-mirror"):
+                self._history_cursor.claim(sequence_number(frame["data"].get("sequence")))
         elif isinstance(event, ChatBackfill) and event.instance_id == self._history_cursor.instance_id:
             for message in event.messages:
                 self._history_cursor.claim(message.sequence, live=False)
