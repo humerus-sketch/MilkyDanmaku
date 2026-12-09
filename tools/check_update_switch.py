@@ -79,7 +79,7 @@ def wait_for_exit(pid_file, powershell):
         # An already exited fixture needs no handle. If it is still alive, wait for
         # Windows to release its mapped executable before TemporaryDirectory removes it.
         command = (f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; "
-                   "if ($p -and -not $p.WaitForExit(12000)) { exit 1 }")
+                   "if ($p -and -not $p.WaitForExit(12000)) { exit 1 }; exit 0")
         subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
                        check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
