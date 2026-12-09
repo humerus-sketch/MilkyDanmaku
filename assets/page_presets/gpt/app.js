@@ -133,11 +133,11 @@
       return card;
     });
 
-    const prefersReducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const defaults = {
       theme: 'acid', fontSize: 17, opacity: 84, spacing: 10,
       showAvatar: true, showBadge: true, showTime: false,
-      motionEnabled: !prefersReducedMotion
+      motionEnabled: true
     };
     let settings = { ...defaults };
     const nodes = new Map();
@@ -371,17 +371,20 @@
       if (event.target === byId('helpDialog')) closeDialog(byId('helpDialog'));
     });
 
+    function scrollBehavior() {
+      return settings.motionEnabled && !reducedMotion.matches ? 'smooth' : 'instant';
+    }
     function focusSection(id) {
       const target = byId(id);
       if (!target) return;
-      target.scrollIntoView({ behavior: settings.motionEnabled ? 'smooth' : 'instant', block: 'center' });
+      target.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
       if (!target.matches('input, button, select, textarea, [tabindex]')) target.setAttribute('tabindex', '-1');
       target.focus({ preventScroll: true });
     }
     byId('navThemes')?.addEventListener('click', event => { event.preventDefault(); focusSection('appearanceSettings'); });
     byId('navStudio')?.addEventListener('click', event => {
       event.preventDefault();
-      window.scrollTo({ top: 0, behavior: settings.motionEnabled ? 'smooth' : 'instant' });
+      window.scrollTo({ top: 0, behavior: scrollBehavior() });
     });
 
     if (typeof ResizeObserver === 'function') {
@@ -401,6 +404,7 @@
 
     if (window.dmjSurface === 'obs') {
       document.documentElement.classList.add('obs');
+      if (window.dmjStreamScene) document.body.append(byId('gameBackdrop'));
       document.body.append(byId('chatOverlay'));
     }
     applySettings();

@@ -151,7 +151,7 @@ class _Page(QWebEnginePage):
     pin_requested = Signal(str)
     clear_requested = Signal()
 
-    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent):
+    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *, stream_scene: bool):
         super().__init__(profile, parent)
         self.entry = entry
         self.setBackgroundColor(QColor(Qt.GlobalColor.transparent))
@@ -172,6 +172,7 @@ class _Page(QWebEnginePage):
         script.setRunsOnSubFrames(False)
         script.setSourceCode(
             "Object.defineProperty(window, 'dmjSurface', {value:" + json.dumps(surface) + "});"
+            "Object.defineProperty(window, 'dmjStreamScene', {value:" + json.dumps(stream_scene) + "});"
             "window.addEventListener('dmj-ready', () => console.debug('" + _READY + "'));"
             + _PREFS_SCRIPT.replace("__INITIAL__", "JSON.parse(" + json.dumps(json.dumps(preferences)) + ")")
             + "\n" + _runtime_script()
@@ -210,6 +211,7 @@ class PageSurface(QWidget):
         self.scene = scene
         self.preferences = preferences
         self._role = role
+        self._stream_scene = False
         self._split_translations = True
         self._loaded = False
         self._active = False
@@ -261,9 +263,11 @@ class PageSurface(QWidget):
         if self._page is not None:
             self._page.setZoomFactor(self._zoom)
 
-    def set_preset(self, preset: PagePreset | None) -> None:
-        if self._assets.preset == preset and not self._failed:
+    def set_preset(self, preset: PagePreset | None, *, stream_scene: bool = True) -> None:
+        show_scene = self._role == "obs" and stream_scene
+        if self._assets.preset == preset and self._stream_scene == show_scene and not self._failed:
             return
+        self._stream_scene = show_scene
         self._loaded = False
         self._failed = False
         self._buffer.clear()
@@ -289,7 +293,8 @@ class PageSurface(QWidget):
         url.setScheme(_SCHEME)
         url.setHost(_origin(preset))
         url.setPath("/" + preset.entry.relative_to(preset.root).as_posix())
-        page = _Page(self._profile, url, self._role, self.preferences.get(preset.id), self._view)
+        page = _Page(self._profile, url, self._role, self.preferences.get(preset.id), self._view,
+                     stream_scene=self._stream_scene)
         self._page = page
         # Qt deletes the previous page when it is parented to this view.
         self._view.setPage(page)

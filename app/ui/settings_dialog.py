@@ -575,7 +575,10 @@ class SettingsDialog(QDialog):
                 (STREAM_HIDE_CLOSE, tr("stream_hide.close")),
             ],
         )
-        self._add_color(form, "appearance", "stream_bg", "win.stream_bg")
+        scene = self._add_bool(form, "appearance", "stream_scene", "win.stream_scene")
+        color = self._add_color(form, "appearance", "stream_bg", "win.stream_bg")
+        color.setDisabled(scene.isChecked())
+        scene.toggled.connect(color.setDisabled)
         form.addRow("", self._hint(tr("win.stream_hint")))
         self._add_bool(form, "translation", "split_windows", "tr.split_windows")
         form.addRow("", self._hint(tr("tr.split_hint")))

@@ -45,8 +45,8 @@ body{background:#080a10;color:#e6ebf3;font:16px/1.55 var(--cjk);overflow-x:clip;
 body[data-t=arcade]{--acc:255 214 64}
 body[data-t=tactical]{--acc:200 255 46}
 body.obs{background:transparent;overflow:hidden}
-.obs .top,.obs .panel,.obs .scene,.obs .ghud,.obs .smp{display:none}
-.obs .app,.obs .stage{display:block;height:100%;background:none}
+.obs .top,.obs .panel,.obs .ghud,.obs .smp,html:not(.dmj-stream-scene) .obs .scene{display:none}
+.obs .app,.obs .stage{display:block;height:100%;min-height:0;background:none}
 
 /* ---------- 预览页布局 ---------- */
 .app{display:grid;grid-template-columns:340px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"top stage" "panel stage";height:100%}
@@ -72,6 +72,12 @@ body.obs{background:transparent;overflow:hidden}
 .stage[data-bg=green] .scene{background:#00b140}
 .stage[data-bg=clear] .scene svg,.stage[data-bg=green] .scene svg,.stage[data-bg=clear] .ghud,.stage[data-bg=green] .ghud,.stage[data-bg=clear] .smp,.stage[data-bg=green] .smp{display:none}
 .stage[data-bg=day] .stars{display:none}
+@media (prefers-reduced-motion:no-preference){
+  .dmj-stream-scene .obs .scene svg{animation:landscape-pan 16s ease-in-out infinite alternate}
+  .dmj-stream-scene .obs .scene .stars{animation:starlight 4s ease-in-out infinite alternate}
+}
+@keyframes landscape-pan{from{transform:scale(1.05) translateX(-1.6%)}to{transform:scale(1.05) translateX(1.6%)}}
+@keyframes starlight{from{opacity:.48}to{opacity:1}}
 .k1{stop-color:var(--k1)}.k2{stop-color:var(--k2)}.k3{stop-color:var(--k3)}.ko{stop-color:var(--orb)}
 .s-orb{fill:var(--orb)}.s-cres{opacity:var(--cres)}.s-far{fill:var(--far)}.s-mid{fill:var(--mid)}.s-near{fill:var(--near)}.s-gnd{fill:var(--gnd)}.s-tree{fill:var(--tree)}.s-win{fill:var(--win)}
 .s-rim{fill:none;stroke:var(--rim);stroke-width:2;opacity:.5}.s-fog{fill:var(--fog);opacity:.3}.stars{fill:#fff}
@@ -795,6 +801,8 @@ function apply(){
   hud.style.setProperty('--op', C.opacity);
   hud.style.setProperty('--opl', (C.opacity * .6).toFixed(3));
   body.dataset.t = C.theme;
+  // The checkerboard and green screen are preview aids. Use the landscape in scene mode.
+  $('#stage').dataset.bg = OBS && (P.bg === 'clear' || P.bg === 'green') ? 'night' : P.bg;
   hud.querySelectorAll('[data-k]').forEach(n => { n.textContent = lb(n.dataset.k); });
 
 }
@@ -807,7 +815,6 @@ if (window.ResizeObserver) { const hro = new ResizeObserver(() => hud.classList.
     r.checked = String(get()) === r.value;
     r.addEventListener('change', () => { if (r.checked) { set(r.value); sync(); } });
   });
-  stage.dataset.bg = P.bg;
   radios('theme', () => C.theme, v => { C.theme = v; apply(); });
   radios('bg', () => P.bg, v => { P.bg = v; stage.dataset.bg = v; });
   radios('life', () => C.life, v => { C.life = +v; Array.from(feed.children).forEach(arm); });
@@ -826,20 +833,36 @@ if (window.ResizeObserver) { const hro = new ResizeObserver(() => hud.classList.
   ro.addEventListener('input', () => { C.opacity = ro.value / 100; apply(); paint(); sync(); });
   paint();
   $('#clrBtn').addEventListener('click', () => window.MilkyDMJ.clear());
+}
+function drawStars(){
   const st = $('#stars');
   let sd = 11, h = '';
   const r = () => (sd = sd * 16807 % 2147483647) / 2147483647;
   for (let i = 0; i < 110; i++) h += `<circle cx="${r() * 1600 | 0}" cy="${r() * 520 | 0}" r="${(r() * 1.6 + .4).toFixed(1)}" opacity="${(r() * .6 + .3).toFixed(2)}"/>`;
   st.innerHTML = h;
 }
-  apply(); if(!OBS) panel(); reset();
+  apply();
+  if (!OBS || window.dmjStreamScene) drawStars();
+  if (OBS && window.dmjStreamScene) {
+    const scene = document.querySelector('.scene');
+    const landscape = scene.querySelector('svg');
+    // Crop the original panorama around the moon and castle without enlarging the painted layer.
+    new ResizeObserver(([entry]) => {
+      const {width, height} = entry.contentRect;
+      if (!width || !height) return;
+      const visibleWidth = Math.min(1600, 900 * width / height);
+      landscape.setAttribute('viewBox', `${(1600 - visibleWidth) * 0.43} 0 ${visibleWidth} 900`);
+    }).observe(scene);
+  }
+  if (!OBS) panel();
+  reset();
   sections=window.MilkyMessageSections.mount(fw, (m, quiet) => {
     const card=renderCard(m, true);  // Fixed cards use their own entrance without a second banner.
     if (quiet || RM) card.classList.add('q');
     return card;
   });
   window.addEventListener('dmj-preferences', event => {
-    load(event.detail); apply(); $('#stage').dataset.bg=P.bg;
+    load(event.detail); apply();
     if (OBS) return;
     for (const name of ['theme','life','bg']) document.querySelectorAll('input[name='+name+']').forEach(r => {r.checked = r.value === String(name === 'bg' ? P.bg : C[name]);});
     for (const key in TOG) $('#o-'+key).checked=Boolean(C[key]);

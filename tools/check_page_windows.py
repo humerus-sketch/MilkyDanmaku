@@ -21,6 +21,42 @@ PRESETS = {
 }
 
 
+# Inspect the original artwork before the check injects its first chat.
+SCENES = {
+    "gemini": "#game-sim-canvas",
+    "dsh": "#scene .scene__art",
+    "claude": ".stage .scene svg",
+    "gpt": "#gameBackdrop .game-art",
+}
+
+
+async def check_idle_scene(page, preset: str, *, plain_background: bool) -> None:
+    selector = json.dumps(SCENES[preset])
+    probe = f"""(() => {{
+        const art = document.querySelector({selector});
+        if (window.dmjStreamScene !== {json.dumps(not plain_background)}) return false;
+        const visible = art?.checkVisibility({{checkOpacity: true, checkVisibilityCSS: true}});
+        if (!window.dmjStreamScene) return !visible;
+        if (!visible) return false;
+        const rect = art.getBoundingClientRect();
+        if (rect.left > 1 || rect.top > 1 || rect.right < innerWidth - 1 || rect.bottom < innerHeight - 1)
+            return false;
+        if (art instanceof HTMLImageElement) return art.complete && art.naturalWidth > 0;
+        if (art instanceof HTMLCanvasElement) {{
+            const ctx = art.getContext('2d');
+            return !!ctx && ctx.getImageData(art.width >> 1, art.height >> 1, 1, 1).data[3] > 0;
+        }}
+        return !!art.querySelector('path, rect, polygon');
+    }})()"""
+    expected = "hidden scene in plain mode" if plain_background else "full-window scene"
+    deadline = asyncio.get_running_loop().time() + 8
+    while not await page.evaluate(probe):
+        if asyncio.get_running_loop().time() >= deadline:
+            raise RuntimeError(f"{preset}/obs: expected {expected} before chat ({SCENES[preset]})")
+        await asyncio.sleep(0.15)
+    print(f"{preset}/obs: {expected} before chat", flush=True)
+
+
 async def check_page(page, preset: str, role: str, nonce: str) -> None:
     row_selector, subtitle_selector = PRESETS[preset]
     text = f"DMJ chat {preset} {nonce}"
@@ -70,12 +106,15 @@ async def check_page(page, preset: str, role: str, nonce: str) -> None:
         await asyncio.sleep(0.15)
 
 
-async def check_windows(executable: Path) -> None:
+async def check_windows(executable: Path, *, landscape: bool, plain_background: bool) -> None:
     for preset in PRESETS:
         print(f"Opening packaged {preset} windows", flush=True)
         try:
-            async with asyncio.timeout(60), PackagedWindows(executable, preset) as windows:
+            async with asyncio.timeout(60), PackagedWindows(
+                executable, preset, landscape=landscape, plain_background=plain_background
+            ) as windows:
                 pages = await windows.pages()
+                await check_idle_scene(pages["obs"], preset, plain_background=plain_background)
                 nonce = uuid4().hex[:12]
                 async with asyncio.TaskGroup() as group:
                     for role in ("overlay", "obs"):
@@ -87,5 +126,8 @@ async def check_windows(executable: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--landscape", action="store_true", help="Open the windows at 1024 by 576")
+    parser.add_argument("--plain-background", action="store_true", help="Check the native color-key mode")
     args = parser.parse_args()
-    asyncio.run(check_windows(args.executable.resolve(strict=True)))
+    asyncio.run(check_windows(args.executable.resolve(strict=True), landscape=args.landscape,
+                              plain_background=args.plain_background))

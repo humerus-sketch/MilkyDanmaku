@@ -71,11 +71,11 @@
     }
     html.pure-mode #workbench-sidebar,
     html.pure-mode #stage-toolbar,
-    html.pure-mode #game-sim-canvas,
+    html.pure-mode:not(.dmj-stream-scene) #game-sim-canvas,
     html.pure-mode #sidebar-open-btn {
       display: none !important;
     }
-    html.pure-mode #preview-stage {
+    html.pure-mode:not(.dmj-stream-scene) #preview-stage {
       background: transparent !important;
     }
     html.pure-mode #widget-mount {

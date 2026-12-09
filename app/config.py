@@ -164,10 +164,8 @@ class AppearanceConfig:
     medal_color: str = "#5C94FC"  # 普通粉丝牌固定底色，不随发送者变化
     guard_effect: bool = True  # 舰长/提督/总督胶囊的动态特效（流光、弧光、呼吸）
     show_emotes: bool = True  # 弹幕里的表情 / 房间专属表情包按图片显示
-    # 专用推流窗口：内容与主窗逐像素一致（气泡、头像、原文、译文全有），
-    # 只是铺了一层不透明底色好让 OBS 的窗口采集抓到，OBS 里用色度键把底色抠掉。
-    # 观众看到的弹幕因此和主播端完全相同。
     stream_window: bool = False
+    stream_scene: bool = True        # 推流窗口显示预设场景，关闭后使用 stream_bg
     # 隐藏推流窗时怎么藏。不能真的 hide()：窗口一旦不可见，Windows 就不再更新
     # 它的合成表面，OBS 会停在最后一帧。
     #   cloak —— DWM 层隐藏（DWMWA_CLOAK）：屏幕上完全不呈现，但窗口仍在「可见」

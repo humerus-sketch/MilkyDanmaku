@@ -385,8 +385,16 @@
   }
 
   function fitStage() {
-    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const { innerWidth: width, innerHeight: height } = window;
+    if (!width || !height) return;
+    const scale = Math.min(width / 1920, height / 1080);
     document.documentElement.style.setProperty('--stage-scale', String(scale));
+    if (isObs && window.dmjStreamScene) {
+      // Keep the artwork's eclipsed sun (x=1205) in frame when portrait capture crops the skyline.
+      const visibleWidth = Math.min(1920, 1080 * width / height);
+      const left = Math.min(1920 - visibleWidth, Math.max(0, 1205 - visibleWidth / 2));
+      $('#scene .scene__art').setAttribute('viewBox', [left, 0, visibleWidth, 1080].join(' '));
+    }
   }
 
   $('#settingsToggle').addEventListener('click', openConsole);

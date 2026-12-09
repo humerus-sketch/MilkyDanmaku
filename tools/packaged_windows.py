@@ -47,7 +47,9 @@ class Page:
 
 
 class PackagedWindows:
-    def __init__(self, executable, preset):
+    def __init__(self, executable, preset, *, landscape=False, plain_background=False):
+        self.landscape = landscape
+        self.plain_background = plain_background
         self.executable = Path(executable).resolve(strict=True)
         self.preset = preset
         self.session = None
@@ -62,6 +64,10 @@ class PackagedWindows:
             config = {"appearance": {"stream_window": True}, "ui": {"page_preset": self.preset},
                       "behavior": {"hotkeys_enabled": False, "tray_enabled": False},
                       "feed": {"url": "ws://127.0.0.1/dmj/v1/events", "token": "", "binding_room": ""}}
+            if self.landscape:
+                config["window"] = {"width": 1024, "height": 576, "click_through": True}
+            if self.plain_background:
+                config["appearance"].update(stream_scene=False, stream_bg="#00ff00")
             (user_data / "config.json").write_text(json.dumps(config), encoding="utf-8")
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))

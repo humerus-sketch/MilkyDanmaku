@@ -1,6 +1,11 @@
 /* Presentation API for DMJ protocol v1. Data and platform retain the server's original fields. */
 (() => {
   'use strict';
+  if (window.dmjStreamScene) {
+    const markScene = () => document.documentElement.classList.add('dmj-stream-scene');
+    if (document.documentElement) markScene();
+    else document.addEventListener('DOMContentLoaded', markScene, {once: true});
+  }
   const listeners = new Set();
   const rows = new Map();
   let currentStatus = null;

@@ -599,9 +599,10 @@
         }
       });
     }
-    function initGameSimCanvas() {
+    function initGameSimCanvas(streamScene) {
       const canvas = document.getElementById('game-sim-canvas');
       const ctx = canvas.getContext('2d');
+      if (!ctx) return;
       let w = 0, h = 0;
 
       const sparks = Array.from({ length: 55 }, () => ({
@@ -613,17 +614,35 @@
         hue: Math.random() > 0.5 ? 190 : 335
       }));
 
-      function resize() {
-        w = canvas.width = canvas.offsetWidth || window.innerWidth;
-        h = canvas.height = canvas.offsetHeight || window.innerHeight;
-      }
-      window.addEventListener('resize', resize);
-      resize();
-
+      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const frameInterval = 1000 / 30;
+      let frame = null;
+      let lastPaint = null;
       let t = 0;
-      function renderLoop() {
-        if (!config.pure && canvas.style.display !== 'none') {
-          t += 0.014;
+
+      function schedulePaint() {
+        if (frame === null) frame = requestAnimationFrame(renderLoop);
+      }
+
+      function resize() {
+        w = canvas.clientWidth;
+        h = canvas.clientHeight;
+        if (!w || !h) return;
+        if (canvas.width !== w) canvas.width = w;
+        if (canvas.height !== h) canvas.height = h;
+        lastPaint = null;
+        schedulePaint();
+      }
+
+      function renderLoop(now) {
+        frame = null;
+        if (!w || !h || (!streamScene && document.hidden)) return;
+        const elapsed = lastPaint === null ? 0 : now - lastPaint;
+        if (lastPaint === null || motion.matches || elapsed >= frameInterval - 1) {
+          // Keep the original movement speed on displays with different refresh rates.
+          const step = motion.matches ? 0 : Math.min(elapsed, 100) * 0.06;
+          lastPaint = now;
+          t += 0.014 * step;
           // Alternating ambient brightness wave to stress-test HUD text contrast
           const brightnessWave = (Math.sin(t * 0.45) + 1) * 0.5; // 0 (dark) -> 1 (bright flare)
           const rBg = Math.round(12 + brightnessWave * 36);
@@ -676,8 +695,8 @@
 
           // Floating neon embers
           sparks.forEach(s => {
-            s.x = (s.x + s.vx + 1) % 1;
-            s.y = (s.y + s.vy + 1) % 1;
+            s.x = (s.x + s.vx * step + 1) % 1;
+            s.y = (s.y + s.vy * step + 1) % 1;
             ctx.fillStyle = `hsla(${s.hue}, 95%, 65%, 0.55)`;
             ctx.beginPath();
             ctx.arc(s.x * w, s.y * h, s.size, 0, Math.PI * 2);
@@ -686,7 +705,7 @@
 
           // Moving FPS Reticle / Crosshair
           const cx = w * 0.56 + Math.sin(t * 0.85) * Math.min(110, w * 0.14);
-          const cy = h * 0.44 + Math.cos(t * 0.65) * 48;
+          const cy = h * 0.44 + Math.cos(t * 0.65) * Math.min(48, h * 0.14);
           ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -702,9 +721,14 @@
           ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
           ctx.fill();
         }
-        requestAnimationFrame(renderLoop);
+        if (!motion.matches) schedulePaint();
       }
-      renderLoop();
+
+      motion.addEventListener('change', schedulePaint);
+      // A cloaked capture window must keep painting for OBS.
+      if (!streamScene) document.addEventListener('visibilitychange', resize);
+      new ResizeObserver(resize).observe(canvas);
+      resize();
     }
 
 // Native host supplies one ordered view of both live frames and recovered chat.
@@ -981,11 +1005,10 @@ function upsert(m, previous) {
 function boot() {
   loadAppearance(window.MilkyPreferences?.get());
   const obs = window.dmjSurface === 'obs';
+  const streamScene = obs && window.dmjStreamScene === true;
   setPureMode(obs);
-  if (!obs) {
-    if (window.innerWidth < 760) toggleSidebar(false);
-    initGameSimCanvas();
-  }
+  if (!obs && window.innerWidth < 760) toggleSidebar(false);
+  if (!obs || streamScene) initGameSimCanvas(streamScene);
   reset();
   sections = window.MilkyMessageSections.mount(DOM.stream, (m, quiet) => {
     const card = renderCard(m);

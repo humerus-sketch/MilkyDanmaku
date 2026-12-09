@@ -226,7 +226,7 @@ class MilkyApplication(QObject):
             preset = resolve_page_preset(DEFAULT_PRESET_ID, self.store.home)
         for surface in (self.overlay.view, self.stream.surface):
             surface.set_split_translations(self.cfg.translation.split_windows)
-            surface.set_preset(preset)
+            surface.set_preset(preset, stream_scene=self.cfg.appearance.stream_scene)
             surface.set_zoom(self.cfg.ui.page_zoom / 100)
 
     def _set_status(self, key: str, **params) -> None:

@@ -94,8 +94,10 @@ svg { display: block; }
   transition: opacity .5s ease, visibility .5s ease;
 }
 
-body.no-scene .scene { opacity: 0; visibility: hidden; }
-body.is-obs .scene { display: none; }
+body.no-scene:not(.is-obs) .scene { opacity: 0; visibility: hidden; }
+html:not(.dmj-stream-scene) body.is-obs .scene,
+body.is-obs .scene__sector,
+body.is-obs .scene__waypoint { display: none; }
 
 .scene__art {
   position: absolute;
@@ -234,7 +236,18 @@ body.is-obs .scene { display: none; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='150'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.7'/%3E%3C/svg%3E");
 }
 
-body.is-obs .screen-grain { display: none; }
+html:not(.dmj-stream-scene) body.is-obs .screen-grain { display: none; }
+
+/* Keep unused feed space clear so the native capture color can be keyed out. */
+html:not(.dmj-stream-scene) body.is-obs .chat-panel {
+  background: transparent;
+}
+html:not(.dmj-stream-scene) body.is-obs .chat-panel > .panel__surface {
+  display: none;
+}
+html:not(.dmj-stream-scene) body.is-obs .chat-panel :is(.chat__head, .chat__foot, .msg) {
+  background-color: rgb(6 12 19 / .88);
+}
 
 .transparency-grid {
   position: fixed;
@@ -2574,6 +2587,10 @@ body.is-obs .scrim { display: none !important; }
   .uplink { top: 8px; right: 8px; left: auto; width: auto; padding: 0; z-index: 3; }
   .uplink__main, .uplink__bottom, .uplink__top .eyebrow { display: none; }
   .chat-panel { flex: 1 1 auto; min-height: 0; height: auto; }
+  html.dmj-stream-scene body.is-obs .chat-panel > .panel__surface {
+    background: linear-gradient(180deg, rgba(6, 12, 19, .38), rgba(5, 10, 15, .52));
+    backdrop-filter: none;
+  }
   .chat__head { flex-basis: 50px; padding: 5px 9px; }
   .chat__viewport { padding: 6px; }
   .chat__foot { flex-shrink: 0; }

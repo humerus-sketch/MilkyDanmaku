@@ -34,6 +34,8 @@ ZIP 和解包内容各自最多 256 MiB，最多 4,096 个条目。包内使用�
 
 `window.dmjSurface` 在主播浮窗中是 `overlay`，在 OBS 窗口中是 `obs`。两个窗口分别接收相同的协议事件，页面可按窗口选择展示的译文或布局。
 
+启用「显示预设场景背景」时，推流窗口的 `window.dmjStreamScene` 为 `true`，客户端还会给 `<html>` 添加 `dmj-stream-scene` 类。可在页面初始化时直接加载背景，窗口空闲时也应可见。关闭此选项后客户端重新加载推流页面，预设应隐藏场景并使用透明网页背景，让窗口底色透出。
+
 ```js
 window.addEventListener("dmj-frame", ({ detail: frame }) => {
   // 按 frame.type 处理状态与业务消息，frame.data 包含类型相关字段。

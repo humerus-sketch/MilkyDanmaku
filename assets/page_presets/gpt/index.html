@@ -61,8 +61,10 @@
             <div class="panel-header"><div class="panel-title"><svg class="icon"><use href="#i-monitor"></use></svg><h2>画面预览</h2><span class="small-label">LIVE PREVIEW</span></div><div class="preview-actions"><button id="previewToggle" class="subtle-button" aria-pressed="false"><svg class="icon"><use href="#i-layers"></use></svg><span id="previewModeText">游戏画面</span></button><span class="thin-divider"></span><button id="fullscreenButton" class="icon-button" aria-label="全屏预览" aria-pressed="false"><svg class="icon"><use href="#i-expand"></use></svg></button></div></div>
 
             <div class="preview-stage" id="previewStage">
-              <img class="game-art" src="./game-scene.webp" alt="原创科幻游戏场景：兜帽探索者站在迷雾中的未来工业基地" fetchpriority="high">
-              <div class="stage-vignette"></div><div class="stage-grid"></div>
+              <div id="gameBackdrop">
+                <img class="game-art" src="./game-scene.webp" alt="原创科幻游戏场景：兜帽探索者站在迷雾中的未来工业基地" fetchpriority="high">
+                <div class="stage-vignette"></div><div class="stage-grid"></div>
+              </div>
               <div class="scene-top"><div class="scene-brand"><span class="scene-cross">+</span> SECTOR <strong>07</strong><span class="scene-line"></span></div><span class="scene-demo">原创场景 · 演示画面</span></div>
               <div class="game-story"><span class="mission-label"><i></i> EXPLORE THE UNKNOWN</span><h2>下一场，<br><span>由你主宰。</span></h2><p>好游戏，值得一起看。</p><div class="game-coordinates"><span>NEO FRONTIER</span><span>23° 07′ N</span></div></div>
               <div class="scene-bottom"><span class="scene-key">N</span><div class="scene-health"><div></div><span>EXPLORER <b>LV. 27</b></span></div><span class="scene-signal"><i></i><i></i><i></i><i></i></span></div>
@@ -103,7 +105,7 @@
               <label class="toggle-row" for="showAvatar"><span>显示用户头像</span><input id="showAvatar" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
               <label class="toggle-row" for="showBadge"><span>显示粉丝勋章</span><input id="showBadge" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
               <label class="toggle-row" for="showTime"><span>显示消息时间</span><input id="showTime" type="checkbox" role="switch"><span class="toggle-track"></span></label>
-              <label class="toggle-row" for="motionEnabled"><span>弹幕入场动效<span class="new-label">FX</span></span><input id="motionEnabled" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="motionEnabled"><span>场景和弹幕动效<span class="new-label">FX</span></span><input id="motionEnabled" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
             </section>
           </div>
         </aside>
