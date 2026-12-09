@@ -142,6 +142,8 @@ body.obs{background:transparent;overflow:hidden}
 /* 消息流 */
 .fw{position:relative;flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 calc(44px*var(--s)))}
 .fd{position:absolute;left:0;right:0;bottom:0;margin:0;padding:2px 0;list-style:none;display:flex;flex-direction:column;gap:calc(6px*var(--s))}
+.fw:has(.dmj-explanation-card){overflow-y:auto;-webkit-mask-image:none;scrollbar-width:thin}
+.fw:has(.dmj-explanation-card) .fd{position:relative}
 .mi{position:relative;display:flex;align-items:flex-start;gap:calc(8px*var(--s))}
 .av{position:relative;flex:none;display:block;width:calc(26px*var(--s));height:calc(26px*var(--s));overflow:hidden;background:#0b0f1c}
 .av svg,.av img{position:absolute;inset:0;width:100%;height:100%;display:block}

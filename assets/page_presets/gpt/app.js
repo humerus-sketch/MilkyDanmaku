@@ -106,6 +106,17 @@
   }
   function fitMessageList(list) {
     const cards = Array.from(list.children).filter(node => node.classList.contains('message') && !node.classList.contains('dmj-pinned-source'));
+    // While a streamer reads or types, keep that row in the scrollable feed.
+    // Fitting the newest rows here could hide the card as its answer grows.
+    if (list.querySelector('.dmj-explanation-card')) {
+      list.classList.add('single-message-overflow');
+      for (const card of cards) {
+        if (card.hidden && card.querySelector('.dmj-explanation-card')) card.hidden = false;
+      }
+      const visible = cards.filter(card => !card.hidden).length;
+      list.dataset.visibleCount = String(visible);
+      return visible;
+    }
     cards.forEach(card => { card.hidden = false; });
     list.classList.remove('single-message-overflow');
     const styles = window.getComputedStyle(list);
@@ -402,6 +413,7 @@
       syncFullscreenButton();
     });
     window.addEventListener('dmj-pin', scheduleFitMessages);
+    window.addEventListener('dmj-explanation-layout', fitMessages);
     document.addEventListener('fullscreenchange', syncFullscreenButton);
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {

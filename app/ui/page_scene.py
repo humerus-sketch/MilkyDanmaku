@@ -16,6 +16,9 @@ from ..message_filter import MessageFilter
 from .gift_combo import GiftCombos
 
 
+_COMMENT_TYPES = ("chat", "chat-mirror", "sc")
+
+
 @dataclass
 class _Entry:
     frame: dict
@@ -114,6 +117,20 @@ class PageScene(QObject):
         elif self._pin_frame is not None:
             self._pin_key = self._pin_frame = None
             self.pin_changed.emit()
+
+    def chat_for_token(self, token: str) -> dict | None:
+        if self._pin_frame is not None and self._pin_frame.get("pinToken") == token:
+            return self.pinned_frame()
+        for entry in self._entries.values():
+            if entry.frame.get("type") in ("chat", "chat-mirror") and entry.frame.get("pinToken") == token:
+                return self._filter.apply(entry.frame)
+        return None
+
+    def retained_chat_tokens(self) -> set[str]:
+        tokens = {entry.frame["pinToken"] for entry in self._entries.values() if "pinToken" in entry.frame}
+        if self._pin_frame is not None:
+            tokens.add(self._pin_frame["pinToken"])
+        return tokens
 
     def pinned_frame(self) -> dict | None:
         return self._filter.apply(self._pin_frame) if self._pin_frame is not None else None
@@ -291,7 +308,7 @@ class PageScene(QObject):
                 first = next((k for k, v in self._entries.items() if v.frame.get("history")), first)
             removed = self._entries.pop(first)
             self._bytes -= removed.size
-            if removed.frame.get("type") in ("chat", "chat-mirror"):
+            if removed.frame.get("type") in _COMMENT_TYPES:
                 self.live_chat_removed.emit((instance, *first))
             removed_existing |= first != key
         if key not in self._entries and not removed_existing:
@@ -299,7 +316,7 @@ class PageScene(QObject):
         if not history and not reordered and key in self._entries:
             self.changed.emit([shown])
         # A late live translation can be painted by snapshot only. A history replacement is silent.
-        new_chat = kind in ("chat", "chat-mirror") and old is None and not history and not frame.get("replay")
+        new_chat = kind in _COMMENT_TYPES and old is None and not history and not frame.get("replay")
         if new_chat and key in self._entries:
             self.live_chat.emit((instance, *key), shown)
         if history or old or reordered or byte_limit_hit:
@@ -315,6 +332,7 @@ class PageScene(QObject):
             self._recalled.move_to_end(sc_id)
             if old:
                 self._bytes -= old.size
+                self.live_chat_removed.emit((self.instance_id, "sc", sc_id))
         while len(self._recalled) > 4096:
             self._recalled.popitem(last=False)
         self._schedule_expiry()
@@ -334,6 +352,7 @@ class PageScene(QObject):
         for key in expired:
             entry = self._entries.pop(key)
             self._bytes -= entry.size
+            self.live_chat_removed.emit((self.instance_id, *key))
             if key[0] == "sc":
                 ids.append(key[1])
         if ids:

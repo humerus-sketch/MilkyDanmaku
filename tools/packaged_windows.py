@@ -56,6 +56,36 @@ class Page:
                 return result["result"].get("value")
             raise aiohttp.ClientConnectionError("WebEngine closed the debug connection")
 
+    async def click(self, selector):
+        """Deliver real pointer input, including the hover that reveals row actions."""
+        target = f"document.querySelector({json.dumps(selector)})"
+        async with asyncio.timeout(6), self.session.ws_connect(self.websocket_url, origin=self.origin) as ws:
+            async def mouse(kind, x, y):
+                params = {"type": kind, "x": x, "y": y}
+                if kind != "mouseMoved":
+                    params.update(button="left", buttons=int(kind == "mousePressed"), clickCount=1)
+                await ws.send_json({"id": 1, "method": "Input.dispatchMouseEvent", "params": params})
+                reply = await ws.receive_json()
+                if reply.get("id") != 1 or "error" in reply:
+                    raise RuntimeError(f"CDP mouse input failed for {selector}: {reply}")
+
+            for _ in range(25):
+                point = await self.evaluate(f"""(() => {{
+                    const button = {target};
+                    if (!button || button.disabled) return null;
+                    button.scrollIntoView({{block:'nearest', inline:'nearest'}});
+                    const r = button.getBoundingClientRect();
+                    return r.width && r.height ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+                }})()""")
+                if point:
+                    await mouse("mouseMoved", *point)
+                    if await self.evaluate(f"{target}?.contains(document.elementFromPoint({point[0]}, {point[1]}))"):
+                        await mouse("mousePressed", *point)
+                        await mouse("mouseReleased", *point)
+                        return
+                await asyncio.sleep(0.05)
+        raise RuntimeError(f"Could not reach packaged page button with the mouse: {selector}")
+
 
 class PackagedWindows:
     def __init__(self, executable, preset, *, language="zh", landscape=False, plain_background=False, arguments=()):

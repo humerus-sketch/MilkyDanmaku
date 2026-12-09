@@ -1,4 +1,4 @@
-"""Synthesize the streamer's Japanese subtitles locally with the bundled Kokoro Japanese voice."""
+"""Read Japanese comments on the streamer window with the bundled Kokoro voice."""
 
 from __future__ import annotations
 

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import aiohttp
 from PySide6.QtCore import QLockFile, QStandardPaths
 
+from ..credentials import system_vault
 from .dmj_feed import DmjFeedError, dmj_events_url
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43,128}")
@@ -63,19 +64,8 @@ def _scope(url: str, room_id: str | int) -> tuple[str, str, str]:
 
 
 def _system_vault():
-    # 只选操作系统私库，避免 keyring 的可选明文后端。
     try:
-        if sys.platform == "win32":
-            from keyring.backends.Windows import WinVaultKeyring
-            backend = WinVaultKeyring()
-            backend.persist = "local machine"
-        elif sys.platform == "darwin":
-            from keyring.backends.macOS import Keyring
-            backend = Keyring()
-        else:
-            from keyring.backends.SecretService import Keyring
-            backend = Keyring()
-        return backend
+        return system_vault()
     except Exception:
         raise BindingError("storage") from None
 

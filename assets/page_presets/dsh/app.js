@@ -159,7 +159,7 @@
 
   function captureScroll() {
     if (refreshId) return;
-    followTail = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
+    followTail = !feed.querySelector('.dmj-explanation-card') && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 32;
     scrollAnchor = followTail ? null : Array.from(feed.children).find(child => child.offsetTop + child.offsetHeight >= feed.scrollTop);
     scrollOffset = scrollAnchor ? scrollAnchor.offsetTop - feed.scrollTop : 0;
   }

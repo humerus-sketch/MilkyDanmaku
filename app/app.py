@@ -17,10 +17,12 @@ from .config import (
     ConfigStore,
     normalize_stream_hide_mode,
 )
+from .credentials import load_google_ai_key
 from .feeds.dmj_binding import Binding
 from .i18n import get_language, set_language, tr
 from .page_presets import DEFAULT_PRESET_ID, resolve_page_preset
 from .services.binding_service import BindingService
+from .services.chat_explanations import ChatExplanations
 from .services.feed_service import FeedService
 from .services.japanese_speech import JapaneseSpeech
 from .ui.page_preferences import PagePreferences
@@ -52,6 +54,7 @@ class MilkyApplication(QObject):
         self._status_key = "status.dmj_stopped"
         self._status_params: dict = {}
         self.speech = JapaneseSpeech(self)
+        self.explanations = ChatExplanations(load_google_ai_key, self)
         self.scene = PageScene(self)
         self.scene.set_behavior(self.cfg.behavior)
         self.page_preferences = PagePreferences(self.store.home, self)
@@ -103,6 +106,11 @@ class MilkyApplication(QObject):
         self.scene.live_chat_removed.connect(self.speech.cancel)
         self.scene.live_interrupted.connect(self.speech.interrupt_live)
         self.overlay.view.speech_interrupted.connect(self.speech.interrupt_live)
+        self.overlay.view.explain_requested.connect(self._explain_chat)
+        self.explanations.updated.connect(self.overlay.view.show_explanation)
+        self.scene.refreshed.connect(self._prune_explanations)
+        self.scene.pin_changed.connect(self._prune_explanations)
+        self.scene.live_chat_removed.connect(self._prune_explanations)
         self.speech.unavailable.connect(self._on_speech_unavailable)
         self.feed.history_received.connect(self._on_history_received)
         self.feed.status_changed.connect(self._on_feed_status)
@@ -224,6 +232,22 @@ class MilkyApplication(QObject):
         self.feed.discard_backfill()
         self.scene.clear()
         self.overlay.show_toast(tr("status.cleared"), 1200)
+
+    def _explain_chat(self, token: str, action: str, question: str) -> None:
+        if self._quitting:
+            return
+        frame = self.scene.chat_for_token(token)
+        text = frame["data"].get("text") if frame else None
+        if not isinstance(text, str) or not text.strip():
+            self.overlay.view.show_explanation({
+                "token": token, "turns": [], "pending": False, "error": tr("page.explain_unavailable"),
+            })
+            return
+        self.explanations.request(token, action, text.strip(), question)
+
+    def _prune_explanations(self, *_args) -> None:
+        if self.explanations.tokens():
+            self.explanations.retain(self.scene.retained_chat_tokens())
 
     def _on_live_chat(self, key: tuple, frame: dict) -> None:
         if self.cfg.translation.speak_japanese and not self._quitting:
@@ -582,6 +606,7 @@ class MilkyApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
+        self.explanations.close()
         self.speech.clear()
         self.binding.cancel()
         self._save_timer.stop()

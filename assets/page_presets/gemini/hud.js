@@ -1002,7 +1002,7 @@ function writeCard(m, card) {
     const key = first.dataset.key;
     first.remove(); cards.delete(key);
   }
-  DOM.stream.scrollTop = DOM.stream.scrollHeight;
+  if (!DOM.stream.querySelector('.dmj-explanation-card')) DOM.stream.scrollTop = DOM.stream.scrollHeight;
 }
 
 function cardFields(m) {

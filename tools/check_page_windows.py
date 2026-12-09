@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+from check_explanations import check_explanation, check_gemini_conversations
 from check_gift_combos import native_gift_frames
 from packaged_windows import PackagedWindows
 
@@ -43,7 +44,6 @@ SCENES = {
     "claude": ".stage .scene svg",
     "gpt": "#gameBackdrop .game-art",
 }
-
 
 async def check_idle_scene(page, preset: str, *, plain_background: bool) -> None:
     selector = json.dumps(SCENES[preset])
@@ -389,6 +389,7 @@ async def check_combo_cards(page, role: str, fixture: dict) -> None:
 
 async def check_windows(executable: Path, *, landscape: bool, plain_background: bool) -> None:
     combos = native_gift_frames()
+    check_gemini_conversations()
     for preset in PRESETS:
         for ui_language in ("zh", "ja"):
             print(f"Opening packaged {preset} windows with {ui_language} UI", flush=True)
@@ -404,6 +405,7 @@ async def check_windows(executable: Path, *, landscape: bool, plain_background: 
                     async with asyncio.TaskGroup() as group:
                         for role in ("overlay", "obs"):
                             group.create_task(check_page(pages[role], preset, role, nonce, ui_language))
+                    await check_explanation(pages, preset, ui_language)
                     async with asyncio.TaskGroup() as group:
                         for role in ("overlay", "obs"):
                             group.create_task(check_combo_cards(pages[role], role, combos))

@@ -304,7 +304,10 @@ def _event_id(value: Any) -> str:
 
 
 _CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
-_KANA = re.compile(r"[\u3040-\u30ff]")
+# Kana letters (including half-width katakana) distinguish text from punctuation.
+_KANA = re.compile(r"[ぁ-ゖゝ-ゟァ-ヺヽ-ヿｦ-ｯｱ-ﾝ]")
+_EMOTE_LABEL = re.compile(r"[\[［][^\[\]［］\r\n]{1,48}[\]］]")
+_KEYCAP = re.compile(r"[#*0-9]\ufe0f?\u20e3")
 
 # 中文里常见的虚词 / 口语词。用来救「中文夹一个假名」被误判成日语的情况，
 # ACG 直播间里「主播好可爱の」这种写法非常常见。
@@ -333,6 +336,15 @@ def _translation_language(text: str) -> str:
     if kana <= 2 and any(h in sample for h in _ZH_HINTS):
         return "zh"
     return "ja" if kana >= 4 or (kana >= 2 and kana * 2 >= han) else "zh"
+
+
+def _untagged_japanese_body(text: str) -> bool:
+    if _translation_language(text) == "ja":
+        return True
+    # Short untagged comments such as 大好き or 食べ物 have just one kana.
+    # Keep isolated の in Chinese slang and shared kanji-only strings ambiguous.
+    sample = text[:200]
+    return any(k != "の" for k in _KANA.findall(sample)) and not any(h in sample for h in _ZH_HINTS)
 
 
 def _image_url(value: Any) -> str:
@@ -402,18 +414,28 @@ def window_subtitle(data: dict[str, Any], target: str | None) -> tuple[str, str]
 
 
 def japanese_narration(data: dict[str, Any], split_windows: bool) -> str:
-    if data.get("status") != "translated" or data.get("language") not in ("zh", "en"):
-        return ""
-    text, language = window_subtitle(data, "ja" if split_windows else None)
-    if language != "ja" or not text or text == _text(data.get("text")):
-        return ""
-    # Older captions may infer the language for display. Audio requires an explicit Japanese target.
-    translations = data.get("translations")
-    if isinstance(translations, dict) and text == _text(translations.get("ja")):
-        return text
-    if data.get("translationLanguage") == "ja" and text == _text(data.get("translation")):
-        return text
-    return ""
+    """Read Japanese message content shown on the streamer card, in display order."""
+    original = _text(data.get("text"))
+    body = original
+    source = _text(data.get("language")).lower().replace("_", "-").partition("-")[0]
+    # Native image messages can contain ordinary text next to a bracketed emote.
+    if data.get("emote") or data.get("emojiImgUrl"):
+        body = _EMOTE_LABEL.sub(" ", body).strip()
+    body = _KEYCAP.sub("", body).strip()
+    lines: list[str] = []
+    if any(ch.isalnum() for ch in body):
+        # An explicit source tag also covers Japanese written entirely in kanji.
+        # Without a tag, shared Han characters cannot distinguish Japanese from Chinese.
+        untagged = source in ("", "und")
+        if source == "ja" or (untagged and _untagged_japanese_body(body)):
+            lines.append(body)
+
+    caption, target = window_subtitle(data, "ja" if split_windows else None)
+    if caption == original:
+        caption = body  # The card suppresses an identical subtitle.
+    if target == "ja" and caption not in lines and any(ch.isalnum() for ch in caption):
+        lines.append(caption)
+    return "\n".join(lines)
 
 
 def _set_translations(msg: DanmakuMessage, data: dict[str, Any]) -> None:

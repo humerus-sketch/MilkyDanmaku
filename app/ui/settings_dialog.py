@@ -47,6 +47,7 @@ from ..config import (
     app_home,
     resource_dir,
 )
+from ..credentials import CredentialStoreError, load_google_ai_key, save_google_ai_key
 from ..feeds.dmj_feed import DmjFeedError, dmj_endpoint, dmj_events_url, probe_dmj
 from ..i18n import LANG_JA, LANG_ZH, get_language, set_language, tr
 from ..page_presets import import_page_preset, list_page_presets
@@ -135,6 +136,7 @@ class SettingsDialog(QDialog):
         self.cfg = cfg.clone()
         self._store = store
         self._current_tab = 0
+        self._google_key_state = ""
         self._dmj_status_text = ""
         self._binding_state = ("idle", "", "")
         self._binding_room_draft = self.cfg.feed.binding_room
@@ -257,6 +259,7 @@ class SettingsDialog(QDialog):
         self._add_page(tr("tab.connection"), self._build_connection_tab())
         self._add_page(tr("page.presets"), self._build_page_presets())
         self._window_tab = self._add_page(tr("tab.window"), self._build_window_tab())
+        self._google_ai_tab = self._add_page(tr("google_ai.tab"), self._build_google_ai_tab())
         self._add_page(tr("tab.filter"), self._build_filter_tab())
         self._add_page(tr("tab.hotkey"), self._build_hotkey_tab())
         self._add_page(tr("tab.about"), self._build_about_tab())
@@ -659,6 +662,47 @@ class SettingsDialog(QDialog):
         self.speech_feedback.setText(message)
         self.speech_feedback.show()
 
+    def _build_google_ai_tab(self) -> QWidget:
+        page, form = self._page()
+        form.addRow(section_title(tr("google_ai.tab")))
+        form.addRow("", self._hint(tr("google_ai.hint")))
+        self.google_key_edit = QLineEdit()
+        self.google_key_edit.setEchoMode(QLineEdit.Password)
+        form.addRow(tr("google_ai.key"), self.google_key_edit)
+        self.google_key_status = self._hint("")
+        form.addRow("", self.google_key_status)
+        self.google_key_remove = QCheckBox(tr("google_ai.remove"))
+        self.google_key_remove.toggled.connect(self.google_key_edit.setDisabled)
+        form.addRow("", self.google_key_remove)
+        self._render_google_key_state()
+        return page
+
+    def _render_google_key_state(self) -> None:
+        state = self._google_key_state
+        self.google_key_status.setText(tr("google_ai." + state) if state else "")
+        self.google_key_edit.setPlaceholderText(tr("google_ai.replace" if state == "saved" else "google_ai.enter"))
+        self.google_key_remove.setEnabled(state != "missing")
+
+    def _commit_google_key(self) -> bool:
+        raw = self.google_key_edit.text()
+        remove = self.google_key_remove.isChecked()
+        if not raw and not remove:
+            return True
+        key = "" if remove else raw.strip()
+        if not remove and (not key or not key.isascii() or not key.isprintable() or " " in key):
+            QMessageBox.warning(self, tr("google_ai.key"), tr("google_ai.invalid"))
+            return False
+        try:
+            save_google_ai_key(key)
+        except CredentialStoreError:
+            QMessageBox.warning(self, tr("google_ai.key"), tr("google_ai.save_failed"))
+            return False
+        self._google_key_state = "saved" if key else "missing"
+        self.google_key_edit.clear()
+        self.google_key_remove.setChecked(False)
+        self._render_google_key_state()
+        return True
+
     def _build_filter_tab(self) -> QWidget:
         page, form = self._page()
         form.addRow(section_title(tr("tab.filter")))
@@ -755,10 +799,14 @@ class SettingsDialog(QDialog):
         QTimer.singleShot(0, self._rebuild_translated_pages)
 
     def _rebuild_translated_pages(self) -> None:
-        # Preserve the unsubmitted identity code only in the form while its widgets are replaced.
+        # Draft credentials stay in the form when language changes rebuild its widgets.
         anchor = self.binding_anchor_edit.text()
+        google_key = self.google_key_edit.text()
+        remove_key = self.google_key_remove.isChecked()
         self._build_tabs()
         self.binding_anchor_edit.setText(anchor)
+        self.google_key_edit.setText(google_key)
+        self.google_key_remove.setChecked(remove_key)
         if self.search_box.text():
             self._on_search(self.search_box.text())
 
@@ -972,14 +1020,17 @@ class SettingsDialog(QDialog):
 
     # ---------------- 应用 ----------------
     def _ok_clicked(self) -> None:
-        self._emit_applied()
-        self.accept()
+        if self._emit_applied():
+            self.accept()
 
     def _apply_clicked(self) -> None:
         self._emit_applied()
 
-    def _emit_applied(self) -> None:
+    def _emit_applied(self) -> bool:
+        if not self._commit_google_key():
+            return False
         self.applied.emit(self.cfg.clone())
+        return True
 
     def _on_search(self, text: str) -> None:
         """按关键词过滤字段行：命中留着，没命中的整行藏掉。
@@ -1065,3 +1116,9 @@ class SettingsDialog(QDialog):
 
     def _on_tab_changed(self, index: int) -> None:
         self._current_tab = index
+        if index == getattr(self, "_google_ai_tab", -1) and self._google_key_state in ("", "unavailable"):
+            try:
+                self._google_key_state = "saved" if load_google_ai_key() else "missing"
+            except CredentialStoreError:
+                self._google_key_state = "unavailable"
+            self._render_google_key_state()

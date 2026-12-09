@@ -31,6 +31,7 @@ _SCHEME = "milky-preset"
 _READY = "milky-preset:ready"
 _PREFS = "milky-preset:preferences:"
 _PIN = "milky-preset:pin:"
+_EXPLAIN = "milky-preset:explain:"
 _CLEAR = "milky-preset:clear"
 _PREFS_SCRIPT = """
 (() => {
@@ -149,10 +150,11 @@ class _Page(QWebEnginePage):
     ready_requested = Signal()
     preferences_requested = Signal(str)
     pin_requested = Signal(str)
+    explain_requested = Signal(str, str, str)
     clear_requested = Signal()
 
     def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *,
-                 stream_scene: bool, event_motion: str, language: str):
+                 stream_scene: bool, event_motion: str, language: str, can_explain: bool):
         super().__init__(profile, parent)
         self.entry = entry
         self.setBackgroundColor(QColor(Qt.GlobalColor.transparent))
@@ -172,6 +174,7 @@ class _Page(QWebEnginePage):
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld.value)
         script.setRunsOnSubFrames(False)
         script.setSourceCode(
+            "Object.defineProperty(window, 'dmjCanExplain', {value:" + json.dumps(can_explain) + "});"
             "Object.defineProperty(window, 'dmjLanguage', {value:" + json.dumps(language) + "});"
             "Object.defineProperty(window, 'dmjSurface', {value:" + json.dumps(surface) + "});"
             "Object.defineProperty(window, 'dmjStreamScene', {value:" + json.dumps(stream_scene) + "});"
@@ -201,11 +204,27 @@ class _Page(QWebEnginePage):
             self.clear_requested.emit()
         elif message.startswith(_PREFS) and len(message) <= 16 * 1024 + len(_PREFS):
             self.preferences_requested.emit(message[len(_PREFS):])
+        elif message.startswith(_EXPLAIN) and len(message) <= len(_EXPLAIN) + 8192:
+            try:
+                data = json.loads(message[len(_EXPLAIN):])
+            except (ValueError, RecursionError):
+                return
+            if not isinstance(data, dict):
+                return
+            token, action, question = data.get("token"), data.get("action"), data.get("question", "")
+            if not (isinstance(token, str) and len(token) <= 24 and token.isascii() and token.isdecimal()):
+                return
+            if action not in ("open", "retry", "followup") or not isinstance(question, str):
+                return
+            if action == "followup" and not 0 < len(question.strip()) <= 1000:
+                return
+            self.explain_requested.emit(token, action, question.strip() if action == "followup" else "")
         elif message.startswith(_PIN) and len(message) <= len(_PIN) + 24:
             self.pin_requested.emit(message[len(_PIN):])
 
 
 class PageSurface(QWidget):
+    explain_requested = Signal(str, str, str)
     speech_interrupted = Signal()
     menu_requested = Signal(QPoint)
     clear_requested = Signal()
@@ -254,6 +273,7 @@ class PageSurface(QWidget):
         self._send_timer.setSingleShot(True)
         self._send_timer.timeout.connect(self._flush)
         self._buffer: list[dict] = []
+        self._deferred_explanations: dict[str, dict] = {}
         preferences.changed.connect(self._apply_preferences)
         scene.changed.connect(self._queue)
         scene.refreshed.connect(self.replay)
@@ -288,6 +308,7 @@ class PageSurface(QWidget):
                 and self._language == language and not self._failed):
             return
         self._language = language
+        self._deferred_explanations.clear()
         self.speech_interrupted.emit()
         self._stream_scene = show_scene
         self._loaded = False
@@ -316,7 +337,8 @@ class PageSurface(QWidget):
         url.setHost(_origin(preset))
         url.setPath("/" + preset.entry.relative_to(preset.root).as_posix())
         page = _Page(self._profile, url, self._role, self.preferences.get(preset.id), self._view,
-                     stream_scene=self._stream_scene, event_motion=self._event_motion, language=self._language)
+                     stream_scene=self._stream_scene, event_motion=self._event_motion, language=self._language,
+                     can_explain=self._role == "overlay" and preset.builtin)
         self._page = page
         # Qt deletes the previous page when it is parented to this view.
         self._view.setPage(page)
@@ -326,6 +348,10 @@ class PageSurface(QWidget):
         page.preferences_requested.connect(lambda message: self._save_preferences(page, message))
         if self._role == "overlay":
             page.pin_requested.connect(lambda token: self._request_pin(page, token))
+            if preset.builtin:
+                page.explain_requested.connect(
+                    lambda token, action, question: self._request_explanation(page, token, action, question)
+                )
             page.clear_requested.connect(lambda: self._request_clear(page))
         page.renderProcessTerminated.connect(lambda *_: self._finished(page, False, crashed=True))
         page.load(url)
@@ -352,6 +378,23 @@ class PageSurface(QWidget):
     def _request_pin(self, page: _Page, token: str) -> None:
         if page is self._page and self._loaded and self._active:
             self.scene.set_pin(token)
+
+    def _request_explanation(self, page: _Page, token: str, action: str, question: str) -> None:
+        if page is self._page and self._loaded and self._active:
+            self.explain_requested.emit(token, action, question)
+
+    def show_explanation(self, state: dict) -> None:
+        preset = self._assets.preset
+        if self._role != "overlay" or not preset or not preset.builtin or self._page is None:
+            return
+        if not self._active or not self._loaded:
+            self._deferred_explanations[state["token"]] = state
+            return
+        payload = json.dumps(json.dumps(state, ensure_ascii=True, separators=(",", ":")))
+        self._page.runJavaScript(
+            "window.dispatchEvent(new CustomEvent('milky-explanation-from-host',"
+            "{detail:JSON.parse(" + payload + ")}));"
+        )
 
     def _request_clear(self, page: _Page) -> None:
         preset = self._assets.preset
@@ -445,6 +488,12 @@ class PageSurface(QWidget):
         if self._loaded and self._active:
             self._dispatch(self.scene.snapshot(), reset=True)
             self._send_pin()
+            if self._deferred_explanations:
+                retained = self.scene.retained_chat_tokens()
+                for token, state in self._deferred_explanations.items():
+                    if token in retained:
+                        self.show_explanation(state)
+                self._deferred_explanations.clear()
 
     def _dispatch(self, frames: list[dict], *, reset: bool) -> None:
         if self._page is None:
