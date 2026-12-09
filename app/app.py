@@ -22,6 +22,7 @@ from .i18n import set_language, tr
 from .page_presets import DEFAULT_PRESET_ID, resolve_page_preset
 from .services.binding_service import BindingService
 from .services.feed_service import FeedService
+from .services.japanese_speech import JapaneseSpeech
 from .ui.page_preferences import PagePreferences
 from .ui.page_scene import PageScene
 from .ui.hotkeys import HotkeyManager
@@ -50,6 +51,7 @@ class MilkyApplication(QObject):
 
         self._status_key = "status.dmj_stopped"
         self._status_params: dict = {}
+        self.speech = JapaneseSpeech(self)
         self.scene = PageScene(self)
         self.scene.set_behavior(self.cfg.behavior)
         self.page_preferences = PagePreferences(self.store.home, self)
@@ -84,6 +86,7 @@ class MilkyApplication(QObject):
     def start(self) -> None:
         self.overlay.show()
         self.overlay.raise_()
+        self.speech.set_enabled(self.cfg.translation.speak_japanese)
         # 推流窗口依赖主窗已经布局好（排版坐标按主窗视图算）
         self._sync_stream_window()
         self.start_feed()
@@ -94,6 +97,11 @@ class MilkyApplication(QObject):
         self.binding.changed.connect(self._on_binding_state)
         self.binding.received.connect(self._on_binding_received)
         self.feed.frame_received.connect(self.scene.accept)
+        self.scene.live_chat.connect(self._on_live_chat)
+        self.scene.live_chat_removed.connect(self.speech.cancel)
+        self.scene.live_interrupted.connect(self.speech.clear)
+        self.overlay.view.speech_interrupted.connect(self.speech.clear)
+        self.speech.unavailable.connect(self._on_speech_unavailable)
         self.feed.history_received.connect(self._on_history_received)
         self.feed.status_changed.connect(self._on_feed_status)
         self.overlay.settings_requested.connect(self.open_settings)
@@ -215,6 +223,15 @@ class MilkyApplication(QObject):
         self.scene.clear()
         self.overlay.show_toast(tr("status.cleared"), 1200)
 
+    def _on_live_chat(self, key: tuple, frame: dict) -> None:
+        if self.cfg.translation.speak_japanese and not self._quitting:
+            text = self.overlay.view.narration_for_chat(frame)
+            if text:
+                self.speech.enqueue(key, text)
+
+    def _on_speech_unavailable(self, reason: str) -> None:
+        self.overlay.show_toast(tr("speech." + reason), 5500)
+
     def _on_history_received(self, batch) -> None:
         if not self._quitting and batch.truncated and batch.instance_id == self.scene.instance_id:
             self.overlay.show_toast(tr("status.backfill_truncated"), 3400)
@@ -303,6 +320,7 @@ class MilkyApplication(QObject):
         set_language(cfg.ui.language)
         self.overlay.apply_config(cfg)
         self._apply_page_preset()
+        self.speech.set_enabled(cfg.translation.speak_japanese)
         self._sync_stream_window()
         self._apply_hotkeys()
         if (self._feed_signature(), cfg.feed.binding_room) != old_feed:
@@ -553,6 +571,7 @@ class MilkyApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
+        self.speech.set_enabled(False)
         self.binding.cancel()
         self._save_timer.stop()
         try:

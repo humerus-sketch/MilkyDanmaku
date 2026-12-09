@@ -243,6 +243,7 @@ class TranslationConfig:
     #   中文 / 英文弹幕 → 日文译文：只进本地主窗，观众端只留原文
     # 关掉则回到「两个窗口完全一致、都显示同一份译文」。
     split_windows: bool = True
+    speak_japanese: bool = False
     show_original: bool = True
     keep_emotes: bool = True  # 表情 / 表情包占位符不送去翻译，翻完原样还原
     only_when_needed: bool = True  # 目标语言已相同时跳过

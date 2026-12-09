@@ -20,7 +20,7 @@ from PySide6.QtWebEngineCore import (
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from ..config import resource_dir
-from ..feeds.dmj_feed import subtitle_values
+from ..feeds.dmj_feed import japanese_narration, window_subtitle
 from ..i18n import tr
 from ..page_presets import PagePreset
 from .page_preferences import PagePreferences
@@ -204,6 +204,7 @@ class _Page(QWebEnginePage):
 
 
 class PageSurface(QWidget):
+    speech_interrupted = Signal()
     menu_requested = Signal(QPoint)
     clear_requested = Signal()
 
@@ -258,6 +259,7 @@ class PageSurface(QWidget):
     def set_split_translations(self, enabled: bool) -> None:
         if self._split_translations != enabled:
             self._split_translations = enabled
+            self.speech_interrupted.emit()
             self.replay()
 
     def set_event_motion(self, mode: str) -> None:
@@ -281,6 +283,7 @@ class PageSurface(QWidget):
         show_scene = self._role == "obs" and stream_scene
         if self._assets.preset == preset and self._stream_scene == show_scene and not self._failed:
             return
+        self.speech_interrupted.emit()
         self._stream_scene = show_scene
         self._loaded = False
         self._failed = False
@@ -354,14 +357,14 @@ class PageSurface(QWidget):
         data = frame.get("data")
         if not isinstance(data, dict) or not (data.get("translations") or data.get("translation")):
             return frame
-        values, primary, primary_language = subtitle_values(data)
-        language = "zh" if self._role == "obs" else "ja"
-        subtitle = primary
-        if self._split_translations and values:
-            subtitle = values.get(language, "")
-        elif self._split_translations and primary_language != language:
-            subtitle = ""
+        target = "zh" if self._role == "obs" else "ja"
+        subtitle, _ = window_subtitle(data, target if self._split_translations else None)
         return dict(frame, displayTranslation=subtitle)
+
+    def narration_for_chat(self, frame: dict) -> str:
+        if self._role != "overlay" or not self._active or not self._loaded:
+            return ""
+        return japanese_narration(frame["data"], self._split_translations)
 
     def _send_pin(self) -> None:
         if self._page is None or not self._loaded or not self._active:
@@ -389,6 +392,7 @@ class PageSurface(QWidget):
             if not self._active:
                 self._freeze_if_hidden()
         else:
+            self.speech_interrupted.emit()
             self._note.setText(tr("page.load_failed"))
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -405,6 +409,7 @@ class PageSurface(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._active = False
+        self.speech_interrupted.emit()
         if self._loaded and self._page is not None:
             self._page.runJavaScript("window.dispatchEvent(new Event('milky-surface-hidden'));")
         self._buffer.clear()

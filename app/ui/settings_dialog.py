@@ -599,6 +599,8 @@ class SettingsDialog(QDialog):
         form.addRow("", self._hint(tr("win.stream_hint")))
         self._add_bool(form, "translation", "split_windows", "tr.split_windows")
         form.addRow("", self._hint(tr("tr.split_hint")))
+        self._add_bool(form, "translation", "speak_japanese", "tr.speak_japanese")
+        form.addRow("", self._hint(tr("tr.speak_japanese_hint")))
         return page
 
     def _build_filter_tab(self) -> QWidget:

@@ -43,6 +43,9 @@ class PageScene(QObject):
     changed = Signal(object)   # list of incremental frames
     refreshed = Signal()      # clear the page and read a fresh snapshot
     pin_changed = Signal()
+    live_chat = Signal(object, object)  # stable scene key and locally filtered frame
+    live_chat_removed = Signal(object)
+    live_interrupted = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -67,6 +70,7 @@ class PageScene(QObject):
 
     def clear(self, *, new_instance: str | None = None) -> None:
         self.generation += 1
+        self.live_interrupted.emit()
         self.set_pin("")
         self._entries.clear()
         self._gift_key = None
@@ -85,6 +89,7 @@ class PageScene(QObject):
         if rules == self._filter:
             return
         self._filter = rules
+        self.live_interrupted.emit()
         if self._pin_frame is not None and self.pinned_frame() is None:
             self.set_pin("")
         for key, entry in list(self._entries.items()):
@@ -112,6 +117,7 @@ class PageScene(QObject):
     def transport(self, state: str) -> None:
         if self.status.get("transport") == state and self.status.get("online") is False:
             return
+        self.live_interrupted.emit()
         self.status = {"version": 1, "type": "status", "instanceId": self.instance_id,
                        "serverTime": int(time.time() * 1000), "online": False,
                        "history": False, "transport": state}
@@ -136,6 +142,8 @@ class PageScene(QObject):
             since = self.status.get("connectedSince")
             if kind == "ready" or since is None:
                 since = int(time.time() * 1000)
+            if frame.get("online") is False and self.status.get("online") is not False:
+                self.live_interrupted.emit()
             self.status = dict(frame, connectedSince=since)
             self.changed.emit([self.status])
             return
@@ -144,6 +152,8 @@ class PageScene(QObject):
         data = frame.get("data")
         if not isinstance(data, dict):
             return
+        if kind == "interaction-end" and not frame.get("history"):
+            self.live_interrupted.emit()
         if kind == "sc-delete":
             ids = data.get("scIds")
             if isinstance(ids, list):
@@ -250,12 +260,19 @@ class PageScene(QObject):
             first = next(eligible, next(iter(self._entries)))
             if history:
                 first = next((k for k, v in self._entries.items() if v.frame.get("history")), first)
-            self._bytes -= self._entries.pop(first).size
+            removed = self._entries.pop(first)
+            self._bytes -= removed.size
+            if removed.frame.get("type") in ("chat", "chat-mirror"):
+                self.live_chat_removed.emit((instance, *first))
             removed_existing |= first != key
         if key not in self._entries and not removed_existing:
             return
         if not history and not reordered and key in self._entries:
             self.changed.emit([shown])
+        # A late live translation can be painted by snapshot only. A history replacement is silent.
+        new_chat = kind in ("chat", "chat-mirror") and old is None and not history and not frame.get("replay")
+        if new_chat and key in self._entries:
+            self.live_chat.emit((instance, *key), shown)
         if history or old or reordered or byte_limit_hit:
             if not self._refresh.isActive():
                 self._refresh.start(16)

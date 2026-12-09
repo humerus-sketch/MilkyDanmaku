@@ -391,6 +391,31 @@ def subtitle_values(data: dict[str, Any]) -> tuple[dict[str, str], str, str]:
     return translations, primary, language
 
 
+def window_subtitle(data: dict[str, Any], target: str | None) -> tuple[str, str]:
+    """Return the caption and language selected for this window (None uses the primary)."""
+    values, primary, language = subtitle_values(data)
+    if target is None:
+        return primary, language
+    if values:
+        return values.get(target, ""), target
+    return (primary if language == target else ""), target
+
+
+def japanese_narration(data: dict[str, Any], split_windows: bool) -> str:
+    if data.get("status") != "translated" or data.get("language") not in ("zh", "en"):
+        return ""
+    text, language = window_subtitle(data, "ja" if split_windows else None)
+    if language != "ja" or not text or text == _text(data.get("text")):
+        return ""
+    # Older captions may infer the language for display. Audio requires an explicit Japanese target.
+    translations = data.get("translations")
+    if isinstance(translations, dict) and text == _text(translations.get("ja")):
+        return text
+    if data.get("translationLanguage") == "ja" and text == _text(data.get("translation")):
+        return text
+    return ""
+
+
 def _set_translations(msg: DanmakuMessage, data: dict[str, Any]) -> None:
     msg.translations, primary, language = subtitle_values(data)
     if primary:

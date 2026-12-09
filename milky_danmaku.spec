@@ -16,6 +16,8 @@ block_cipher = None
 
 hiddenimports = [
     "PySide6.QtWebEngineWidgets",
+    # The Windows WinRT speech engine uses Qt Multimedia for audio output.
+    "PySide6.QtMultimedia",
     "aiohttp",
     "pynput.keyboard._win32",
     "pynput.mouse._win32",
@@ -35,7 +37,6 @@ excludes = [
     "PySide6.QtWebEngineQuick",
     "PySide6.QtQuick3D",
     "PySide6.QtQuickWidgets",
-    "PySide6.QtMultimedia",
     "PySide6.QtMultimediaWidgets",
     "PySide6.QtCharts",
     "PySide6.QtDataVisualization",
@@ -55,6 +56,7 @@ excludes = [
 datas = [
     (str(ROOT / "assets/dmj-page.js"), "assets"),
     (str(ROOT / "assets/dmj-sections.js"), "assets"),
+    (str(ROOT / "assets/dmj-effects.js"), "assets"),
     (str(ROOT / "assets/page_presets"), "assets/page_presets"),
 ]
 
