@@ -251,7 +251,9 @@ async def check_combo_cards(page, role: str, fixture: dict) -> None:
         const fixture = __FRAMES__;
         const role = window.dmjSurface;
         const instanceId = fixture.local[0].instanceId;
-        const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        // Each send schedules the preset and effect callbacks before this frame. Observe
+        // the active layer on that frame, including on slower software-rendered runners.
+        const paint = () => new Promise(done => requestAnimationFrame(done));
         const reset = () => {
             window.dispatchEvent(new Event('dmj-reset'));
             window.dispatchEvent(new CustomEvent('dmj-frame', {detail:{version:1, instanceId,
@@ -307,7 +309,18 @@ async def check_combo_cards(page, role: str, fixture: dict) -> None:
                     if (!i) { check(layers.length === 0, 'small gift triggered a paid effect'); continue; }
                     check(layers.length === 1 && layers[0].dataset.intensity === 'accent' &&
                           layers[0].querySelector('.dmj-effect-combo')?.textContent.endsWith('×' + (i+1)),
-                          'missing cumulative gift effect label');
+                          'gift effect at hit ' + (i+1) + ': ' + JSON.stringify({
+                              upgrade:m.comboUpgrade, paid:m.paidGift, age:Date.now()-m.receivedAt,
+                              mode:document.documentElement.dataset.dmjEventMotion, hidden:document.hidden,
+                              layers:layers.map(el => [el.dataset.intensity, el.textContent]),
+                              card:[...document.querySelectorAll('.dmj-slot[data-dmj-paid-key]')].map(el => {
+                                  const path=[];
+                                  for (let p=el; p; p=p.parentElement) {
+                                      const b=p.getBoundingClientRect();
+                                      path.push([p.className||p.tagName, b.x, b.y, b.width, b.height]);
+                                  }
+                                  return path;
+                              })}));
                     if (i === 2) check(layers[0] === active, 'same-tier update replayed the main effect');
                     active = layers[0];
                 }
@@ -370,7 +383,7 @@ async def check_combo_cards(page, role: str, fixture: dict) -> None:
         }
         return role;
     })()""".replace("__FRAMES__", json.dumps(fixture, ensure_ascii=True))
-    if await page.evaluate(script, motion_preference="no-preference") != role:
+    if await page.evaluate(script, motion_preference="no-preference", timeout=20) != role:
         raise RuntimeError(f"Gift combo check reached the wrong window: {role}")
 
 

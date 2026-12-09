@@ -20,8 +20,8 @@ class Page:
         self.origin = origin
         self.last_error = ""
 
-    async def evaluate(self, expression, *, motion_preference=None):
-        async with asyncio.timeout(5), self.session.ws_connect(self.websocket_url, origin=self.origin) as ws:
+    async def evaluate(self, expression, *, motion_preference=None, timeout=5):
+        async with asyncio.timeout(timeout), self.session.ws_connect(self.websocket_url, origin=self.origin) as ws:
             await ws.send_json({"id": 0, "method": "Runtime.enable"})
             if motion_preference is not None:
                 await ws.send_json({"id": 2, "method": "Emulation.setEmulatedMedia", "params": {
