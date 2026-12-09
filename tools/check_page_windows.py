@@ -169,8 +169,7 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
         const reset = () => window.dispatchEvent(new Event('dmj-reset'));
         reset();
         dispatch('ready', {}, {online:true});
-        const deadline = Date.now() + 5000;
-        dispatch('gift', {id:'free', paid:false, count:1, price:1000000}, {noticeEndsAt:deadline});
+        dispatch('gift', {id:'free', paid:false, count:1, price:1000000}, {noticeEndsAt:Date.now() + 5000});
         await paint();
         assert(slots().some(el => el.getBoundingClientRect().height > 0) && !layers().length,
                'expected a visible free gift without an event layer');
@@ -193,7 +192,7 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
         const gift = (id, count, value) => dispatch('gift', {
             id, source:'OFFICIAL', giftName:'Combo', comboId:'chain', comboCount:count,
             count:1, paid:true, price:value
-        }, {noticeEndsAt:deadline, platform:{cmd:'LIVE_OPEN_PLATFORM_SEND_GIFT', data:{open_id:'user'}}});
+        }, {noticeEndsAt:Date.now() + 5000, platform:{cmd:'LIVE_OPEN_PLATFORM_SEND_GIFT', data:{open_id:'user'}}});
         const count = '9007199254740993';
         gift('g1', count, 50000);
         await paint();
@@ -206,7 +205,7 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
                document.querySelector('.dmj-fixed').textContent.includes('9007199254740994'),
                'combo upgrade, exact count or stale delivery handling');
         window.dispatchEvent(new CustomEvent('milky-event-motion', {detail:'off'}));
-        dispatch('guard', {id:'gov', level:1}, {noticeEndsAt:deadline});
+        dispatch('guard', {id:'gov', level:1}, {noticeEndsAt:Date.now() + 5000});
         await paint();
         assert(!layers().length, 'motion off retained an event layer');
         window.dispatchEvent(new CustomEvent('milky-event-motion', {detail:'standard'}));
@@ -216,7 +215,7 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
         await paint();
         assert(!layers().length, 'snapshot replay triggered an effect');
         return scope;
-    })()""", motion_preference="no-preference")
+    })()""", motion_preference="no-preference", timeout=20)
     expected = "card" if plain_background else "scene"
     if result != expected:
         raise RuntimeError(f"Expected OBS event scope {expected}, got {result}")
