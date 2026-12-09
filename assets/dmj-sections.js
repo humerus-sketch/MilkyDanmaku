@@ -50,7 +50,7 @@
     before.before(deck);
     const slots = new Map();
     const scs = new Map();
-    const seenScs = new Set();
+    const freshScs = new Set();
     let pin = window.MilkyPin.get(), gift = null, focus = null, nextRotation = 0;
     let timer = 0, pending = false;
 
@@ -68,9 +68,10 @@
         if (slot === 'pin' && !obs) label.append(pinButton(null));
         node.append(label);
       }
-      const quiet = slot === 'pin' || m.history || m.replay || seenScs.has(m.key);
+      if (isPaid(m)) node.dataset.dmjPaidKey = m.key;
+      const quiet = slot === 'pin' || m.quiet || m.history || m.replay ||
+        (slot === 'sc' && (!freshScs.has(m.key) || previous?.message.key === m.key));
       node.append(renderCard(m, quiet));
-      if (slot === 'sc') seenScs.add(m.key);
       if (previous) previous.node.replaceWith(node);
       else {
         const next = slot === 'pin' ? deck.firstChild : slot === 'sc' ? slots.get('gift')?.node : null;
@@ -98,6 +99,8 @@
       }
       show('sc', obs && scs.get(focus), scs.size - 1);
       show('gift', obs && gift);
+      freshScs.clear();
+      window.MilkyEffects?.reconcile();
       const deadlines = [...document.querySelectorAll('[data-dmj-deadline]')];
       for (const clock of deadlines) {
         const seconds = Math.max(0, Math.ceil((Number(clock.dataset.dmjDeadline) - now) / 1000));
@@ -125,19 +128,23 @@
     }
     window.addEventListener('dmj-pin', event => updatePin(event.detail));
     window.MilkyDMJ.subscribe({
-      reset() {
-        scs.clear(); seenScs.clear(); gift = null;
+      reset(detail) {
+        scs.clear(); freshScs.clear(); gift = null;
+        if (!detail?.snapshot) { focus = null; nextRotation = 0; }
         schedule();
       },
       upsert(m) {
         if (!isPaid(m)) return;
-        if (m.type === 'sc') scs.set(m.key, m);
+        if (m.type === 'sc') {
+          scs.set(m.key, m);
+          if (!m.quiet && !m.replay) freshScs.add(m.key);
+        }
         else if (obs && m.noticeEndsAt > Date.now()) gift = m;
         schedule();
       },
       remove(m) {
         const hadSc = scs.delete(m.key);
-        seenScs.delete(m.key);
+        freshScs.delete(m.key);
         if (gift?.key === m.key) gift = null;
         if (hadSc || isPaid(m)) schedule();
       }
@@ -146,6 +153,7 @@
     return {
       isNotice: m => obs && isPaid(m),
       decorate(m, node) {
+        if (isPaid(m)) node.dataset.dmjPaidKey = m.key;
         if (isChat(m)) {
           node.dataset.dmjChat = m.key;
           node.classList.toggle('dmj-pinned-source', pin?.key === m.key);

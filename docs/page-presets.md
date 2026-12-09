@@ -73,12 +73,22 @@ window.MilkyDMJ.subscribe({
 - `status(frame)` 接收就绪和上游状态。重连、断开和缺少令牌等本地状态另带 `transport`。只有 DMJ 已连接时，`online` 才能用来判断 B 站上游是否在线。
 - `upsert(message, previous)` 接收 `chat`、`chat-mirror`、`gift`、`sc`、`guard`、`like`、`room-enter`、`live-start`、`live-end`、`interaction-end` 和 `platform-event`。`sc-delete` 转为对相应卡片调用 `remove`。
 - `message.data` 和 `message.platform` 保留协议字段，可读取连击、盲盒、舰队单位及平台扩展数据。`name`、`avatar`、`emojiImgUrl`、`text`、`translations` 和 `giftName` 可直接用于绘制。`amount` 为元；礼物按平台提供的道具价值换算，盲盒开出物的价值不能用于推断购买价格。`startsAt`、`endsAt` 和 `serverTime` 为 Unix 毫秒。缺少金额或时限时对应值为 `null`。
-- 同场弹幕按 `key` 合并。`history` 表示断线回补，`replay` 表示窗口恢复或切换后重播。仅在两者都为假时播放礼物音效或一次性动效。
+- 同场弹幕按 `key` 合并。`history` 表示断线回补，`replay` 表示窗口恢复或切换后重播。`quiet` 也涵盖历史消息的实时补全。`live(message)` 仅分发实际接收且首次展示的增量，订阅时的已有行和快照只进入 `upsert`。
 - 客户端先应用本地屏蔽和长度限制，再按同场弹幕序号向两个窗口分发。页面应按分发顺序追加，遇到已有的 `key` 时原位更新。按 `serverTime` 二次排序可能打乱回补后的弹幕。
 - `message.displayTranslation` 是当前窗口的译文。分窗开启时主播窗取日语、OBS 取中文，目标语言缺失时保留原文。关闭分窗后两窗共用主译文。
 - 主播窗可调用 `MilkyPin.set(message.key)` 置顶一条弹幕，调用 `MilkyPin.set(null)` 取消。两个窗口通过 `MilkyPin.get()` 读取当前置顶，通过 `dmj-pin` 事件的 `detail` 接收更新。清屏或换场次会同时取消置顶。
 - 有截止时间的 SC 用 `message.displayEndsAt - Date.now()` 计算剩余毫秒。缺少截止时间时省略倒计时，继续响应撤回及宿主的移除通知。
 - 四套内置预设共用 `MilkyMessageSections.mount(list, renderCard)`。它在消息列表上方创建固定区。OBS 中多条 SC 每 6 秒轮换，最近一条礼物或上舰共用一个位置，展示到 `message.noticeEndsAt`（首次接收后 5 秒）。两种截止时间都采用本机 Unix 毫秒，重播时沿用。导入的页面可在订阅前挂载这个组件，在 `upsert` 中用 `sections.isNotice(message)` 跳过已有独立公告的卡片，对列表卡片调用 `sections.decorate(message, node)` 以支持双窗置顶。这里的 `sections` 为 `mount` 返回值，`renderCard(message, quiet)` 应返回新建的卡片节点。
+
+## 可选的互动演出
+
+预设可以在消息列表与固定区就绪后调用 `MilkyEffects.mount({surface, play, stop, sound, stopSound, cardOnly, motion})`。旧 ZIP 可以继续只订阅 `MilkyDMJ`。窗口模式通过根元素的 `data-dmj-event-motion` 提供；系统减少动态时为 `off`。已有开关调用 `MilkyEffects.setPresetMotion(false)` 可停用事件动画。
+
+- `surface` 是场景容器。`play(effect, layer)` 把临时装饰插入提供的图层，使用 `effect.kind`、`intensity`、`durationMs` 和 `message`。图层的 `data-scope` 为 `scene` 或 `card`。框架负责优先级、期限、撤回和清理，页面可在 `stop()` 回收自建资源。
+- 对付费列表卡调用 `sections.decorate(message, node)`，或在可见卡上设置 `node.dataset.dmjPaidKey = message.key`。纯色、轻量或 `cardOnly()` 返回真时，装饰只挂在这张卡上。页面自己切换背景后调用 `MilkyEffects.reconcile()`。
+- `sound(message)` 仅在主播端接收符合条件的实时消息；预设自行保存用户的声音开关。`stopSound(key)` 负责中止正在播放的这条消息。`motion(mode)` 接收有效模式。
+- 可信连击的多次投递共用一个展示 `key`，每次独立投递有 `eventKey`。用 `comboUpdate` 区分数字更新，用原样的 `data.comboCount` 展示累计值。`paidGift` 表示可用于付费礼物演出判断，`blindGift` 区分盲盒。金额显示与演出等级分别处理。
+- 快照重建传入 `reset({snapshot:true})`。清屏、换场和没有代次的重置使用 `snapshot:false`。接口参数均为可选，已有订阅可以忽略新增通知。
 
 ## 共享外观设置
 

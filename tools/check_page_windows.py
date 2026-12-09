@@ -106,6 +106,73 @@ async def check_page(page, preset: str, role: str, nonce: str) -> None:
         await asyncio.sleep(0.15)
 
 
+async def check_paid_effects(page, *, plain_background: bool) -> None:
+    """Probe the actual OBS card, art, replacement and recall paths in the packaged client."""
+    result = await page.evaluate("""(async () => {
+        const instanceId = 'paid-window-check';
+        const dispatch = (type, data, extras = {}) => {
+            const now = Date.now();
+            const detail = {version:1, instanceId, serverTime:now, receivedAt:now, type, data, ...extras};
+            window.dispatchEvent(new CustomEvent('dmj-frame', {detail}));
+        };
+        const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const layers = () => [...document.querySelectorAll('.dmj-effect-layer')];
+        const assert = (condition, message) => { if (!condition) throw Error(message); };
+        const reset = () => window.dispatchEvent(new Event('dmj-reset'));
+        reset();
+        dispatch('ready', {}, {online:true});
+        const deadline = Date.now() + 5000;
+        dispatch('gift', {id:'free', paid:false, count:1, price:1000000}, {noticeEndsAt:deadline});
+        await paint();
+        assert(!layers().length, 'free gift produced an event layer');
+        const sc = {scId:'first', amount:1000, text:'visible paid check'};
+        dispatch('sc', sc);
+        await paint();
+        const first = layers()[0];
+        assert(layers().length === 1 && first.childElementCount && first.dataset.kind === 'sc' &&
+               first.dataset.intensity === 'celebration', 'high SC did not produce its themed art');
+        const scope = first.dataset.scope;
+        if (scope === 'card') assert(first.closest('[data-dmj-paid-key]'), 'pure effect escaped its card');
+        dispatch('sc', sc);
+        dispatch('sc', {scId:'second', amount:1000, text:'waiting paid check'});
+        await paint();
+        assert(layers()[0] === first, 'repeated or waiting SC replaced the active effect');
+        dispatch('sc-delete', {scIds:['first']});
+        await paint();
+        assert(!layers().length && !document.querySelector('.dmj-fixed').textContent.includes(sc.text),
+               'recalled SC or its effect persisted, or rotation celebrated an old SC');
+        const gift = (id, count, value) => dispatch('gift', {
+            id, source:'OFFICIAL', giftName:'Combo', comboId:'chain', comboCount:count,
+            count:1, paid:true, price:value
+        }, {noticeEndsAt:deadline, platform:{cmd:'LIVE_OPEN_PLATFORM_SEND_GIFT', data:{open_id:'user'}}});
+        const count = '9007199254740993';
+        gift('g1', count, 50000);
+        await paint();
+        assert(layers().length === 1 && layers()[0].dataset.intensity === 'accent', '50 yuan boundary');
+        gift('g2', '9007199254740994', 1000000);
+        gift('older', count, 1000000);
+        await paint();
+        const giftSlot = layers()[0];
+        assert(giftSlot?.dataset.intensity === 'celebration' &&
+               document.querySelector('.dmj-fixed').textContent.includes('9007199254740994'),
+               'combo upgrade, exact count or stale delivery handling');
+        window.dispatchEvent(new CustomEvent('milky-event-motion', {detail:'off'}));
+        dispatch('guard', {id:'gov', level:1}, {noticeEndsAt:deadline});
+        await paint();
+        assert(!layers().length, 'motion off retained an event layer');
+        window.dispatchEvent(new CustomEvent('milky-event-motion', {detail:'standard'}));
+        reset();
+        dispatch('ready', {}, {online:true, replay:true});
+        dispatch('sc', sc, {replay:true});
+        await paint();
+        assert(!layers().length, 'snapshot replay triggered an effect');
+        return scope;
+    })()""")
+    expected = "card" if plain_background else "scene"
+    if result != expected:
+        raise RuntimeError(f"Expected OBS event scope {expected}, got {result}")
+
+
 async def check_windows(executable: Path, *, landscape: bool, plain_background: bool) -> None:
     for preset in PRESETS:
         print(f"Opening packaged {preset} windows", flush=True)
@@ -119,6 +186,7 @@ async def check_windows(executable: Path, *, landscape: bool, plain_background: 
                 async with asyncio.TaskGroup() as group:
                     for role in ("overlay", "obs"):
                         group.create_task(check_page(pages[role], preset, role, nonce))
+                await check_paid_effects(pages["obs"], plain_background=plain_background)
         except TimeoutError as error:
             raise RuntimeError(f"Timed out checking packaged {preset} windows") from error
 

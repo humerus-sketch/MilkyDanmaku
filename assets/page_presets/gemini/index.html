@@ -212,7 +212,7 @@
       pointer-events: none;
     }
     /* Entry highlight sweep */
-    .theme-cyber .dm-card::after {
+    .theme-cyber .dm-card:not(.dm-guard-card, .is-high-value)::after {
       content: '';
       position: absolute;
       inset: 0;
@@ -401,33 +401,21 @@
       box-shadow: 0 6px 24px rgba(0, 0, 0, 0.7) !important;
     }
 
+    .dm-gift-card.is-high-value { overflow: hidden; }
     .dm-gift-card.is-high-value::after {
       content: '';
       position: absolute;
       top: 0;
-      left: -100%;
+      left: 0;
       width: 55%;
       height: 100%;
       background: linear-gradient(90deg, transparent, rgba(255, 235, 140, 0.34), transparent);
-      transform: skewX(-24deg);
-      animation: continuousSheen 2.6s ease-in-out infinite;
+      transform: translateX(-120%) skewX(-24deg);
+      animation: giftSheen .72s ease-out both;
       pointer-events: none;
     }
 
-    .dm-guard-card::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: -100%;
-      width: 65%;
-      height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
-      transform: skewX(-22deg);
-      animation: continuousSheen 2.4s ease-in-out infinite;
-      pointer-events: none;
-    }
-
-    .combo-pop {
+    .gemini-combo-update {
       display: inline-flex;
       align-items: baseline;
       animation: comboBounce 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -486,9 +474,9 @@
       0% { transform: translateX(-120%); }
       100% { transform: translateX(130%); }
     }
-    @keyframes continuousSheen {
-      0% { left: -90%; }
-      48%, 100% { left: 160%; }
+    @keyframes giftSheen {
+      from { transform: translateX(-120%) skewX(-24deg); }
+      to { transform: translateX(215%) skewX(-24deg); }
     }
     @keyframes comboBounce {
       0% { transform: scale(1.75) rotate(-4deg); }
@@ -506,7 +494,7 @@
     .animate-live-dot { animation: livePulse 1.4s ease-in-out infinite; }
 
     .dm-stream { min-height:0; justify-content:flex-start; }
-    .dm-card.dmj-quiet, .dm-card.dmj-quiet::after, .dmj-quiet .combo-pop { animation:none !important; }
+    .dm-card.dmj-quiet, .dm-card.dmj-quiet::after, .dmj-quiet .gemini-guard-glint { animation:none !important; }
     .dm-stream > :first-child { margin-top:auto; }
     .dm-host-translation { margin-top:.35em; color:#b3f2fc; font-size:.91em; }
     .theme-fantasy .dm-host-translation { color:#f5d690; }
@@ -522,8 +510,108 @@
       #widget-mount { padding:6px; }
       #stage-toolbar { padding:5px 8px; }
     }
+    /* Event art stays on the perimeter, leaving the live text and SC clock readable. */
+    #widget-mount > .dmj-effect-layer { z-index: 1; }
+    .gemini-reaction {
+      --line: #59eaf6;
+      --glow: rgba(0, 226, 255, .55);
+      --ease: cubic-bezier(.19,.77,.28,1);
+      position: absolute;
+      inset: 3px;
+      overflow: hidden;
+      pointer-events: none;
+      color: var(--line);
+      animation: geminiAfterglow var(--gemini-effect-time) ease-out both;
+    }
+    .gemini-reaction[data-skin="fantasy"] {
+      --line: #ffdf8c;
+      --glow: rgba(239, 161, 66, .7);
+      color: #ffdc88;
+    }
+    .gemini-reaction[data-skin="pixel"] {
+      --line: #fff0a0;
+      --glow: rgba(34, 163, 255, .7);
+      --ease: steps(5, end);
+      color: #86dbff;
+    }
+    .gemini-reaction > i { position: absolute; display: block; }
+    [data-intensity="celebration"] > .gemini-reaction {
+      box-shadow: inset 0 0 16px -8px var(--glow);
+    }
+    .gemini-corner {
+      width: clamp(12px, 5%, 34px);
+      height: clamp(6px, 7%, 24px);
+      border: 0 solid currentColor;
+      filter: drop-shadow(0 0 2px var(--glow));
+      animation: geminiLock var(--gemini-effect-time) var(--ease) both;
+    }
+    .gemini-corner.nw { top: 1px; left: 1px; border-width: 2px 0 0 2px; --x: 9px; --y: 5px; }
+    .gemini-corner.ne { top: 1px; right: 1px; border-width: 2px 2px 0 0; --x: -9px; --y: 5px; }
+    .gemini-corner.sw { bottom: 1px; left: 1px; border-width: 0 0 2px 2px; --x: 9px; --y: -5px; }
+    .gemini-corner.se { bottom: 1px; right: 1px; border-width: 0 2px 2px 0; --x: -9px; --y: -5px; }
+    .gemini-crest, .gemini-edge-mark {
+      width: 7px; height: 7px; right: 10%; bottom: 1px;
+      border: 1px solid currentColor;
+      background: var(--line);
+      transform: rotate(45deg);
+      box-shadow: 0 0 7px var(--glow);
+    }
+    .gemini-reaction[data-rank="2"] .gemini-crest,
+    .gemini-reaction[data-rank="1"] .gemini-crest { box-shadow: -5px 5px 0 currentColor; }
+    .gemini-reaction[data-rank="1"] .gemini-crest { box-shadow: -5px 5px 0 currentColor, -10px 10px 0 var(--line); }
+    .gemini-grid-ray, .gemini-gift-ray {
+      bottom: 1px; left: 3px; width: 32%; height: 2px;
+      transform-origin: left center;
+      background: linear-gradient(90deg, transparent, currentColor 65%, var(--line));
+      box-shadow: 0 1px 5px var(--glow);
+      animation: geminiSweep var(--gemini-effect-time) var(--ease) both;
+    }
+    .gemini-gift-ray { left: 0; transform-origin: right center; background: linear-gradient(90deg, var(--line), currentColor 35%, transparent); }
+    .gemini-edge-mark { width: 5px; height: 5px; right: 2px; }
+    [data-kind="gift"] .gemini-edge-mark { left: 2px; right: auto; }
+    .gemini-reaction[data-align="right"] .gemini-gift-ray { left: auto; right: 0; transform-origin: left center; }
+    [data-kind="gift"] .gemini-reaction[data-align="right"] .gemini-edge-mark { left: auto; right: 2px; }
+    .gemini-grid-ray { width: 88%; bottom: 5%; }
+    [data-intensity="celebration"] .gemini-gift-ray { width: 56%; }
+    [data-skin="fantasy"] .gemini-corner { border-style: double; border-radius: 20%; }
+    [data-skin="fantasy"] .gemini-edge-mark, [data-skin="fantasy"] .gemini-crest {
+      width: 9px; height: 9px; background: currentColor;
+      clip-path: polygon(50% 0,63% 35%,100% 50%,63% 65%,50% 100%,37% 65%,0 50%,37% 35%);
+      transform: none;
+    }
+    [data-skin="pixel"] .gemini-corner { filter: none; border-style: dashed; }
+    .gemini-reaction[data-skin="pixel"] :is(.gemini-gift-ray, .gemini-grid-ray) {
+      height: 3px; background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 7px);
+      box-shadow: none;
+    }
+    [data-skin="pixel"] :is(.gemini-edge-mark, .gemini-crest) { transform: none; }
+    @keyframes geminiAfterglow { 0% { opacity: .55; } 18%, 52% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes geminiSweep { from { transform: scaleX(.12); } 60%, to { transform: scaleX(1); } }
+    @keyframes geminiLock { from { transform: translate(var(--x), var(--y)); } 55%, to { transform: translate(0,0); } }
+    .gift-combo-val { display: inline-flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: .25em; max-width: 45%; }
+    .gift-combo-count { font-size: .69em; font-style: normal; overflow-wrap: anywhere; }
+    .gemini-guard-glint {
+      position: absolute; inset: 1px auto auto 2px; height: 2px; width: 96%;
+      transform-origin: left center; pointer-events: none;
+      background: linear-gradient(90deg, var(--card-accent), white, transparent);
+      animation: geminiGuardSheen .85s ease-out both;
+    }
+    .dm-guard-card[data-guard-level="2"] .gemini-guard-glint,
+    .dm-guard-card[data-guard-level="1"] .gemini-guard-glint { border-bottom: 1px solid var(--card-accent); height: 3px; }
+    @keyframes geminiGuardSheen { 0% { transform: scaleX(.07); opacity: .7; } 60% { opacity: .9; } to { transform: scaleX(1); opacity: 0; } }
+    .dm-card.dmj-quiet::after, .dm-card.dmj-quiet .gemini-guard-glint { visibility: hidden; }
+    html[data-dmj-event-motion="light"] .dm-card { animation: none; }
+    html[data-dmj-event-motion="light"] :is(.gemini-guard-glint, .ticker-swap, .gemini-combo-update),
+    html[data-dmj-event-motion="off"] :is(.dm-card, .gemini-guard-glint, .ticker-swap, .gemini-combo-update) { animation: none; }
+    html[data-dmj-event-motion="light"] .dm-card::after,
+    html[data-dmj-event-motion="off"] .dm-card::after,
+    html:not([data-dmj-event-motion="standard"]) .gemini-guard-glint { visibility: hidden; }
+    html[data-dmj-event-motion="light"] .gemini-reaction { animation: none; box-shadow: none; }
+    html[data-dmj-event-motion="light"] .gemini-reaction > i { animation: none; filter: none; box-shadow: none; }
+    html[data-dmj-event-motion="off"] .gemini-reaction { display: none; }
     @media(prefers-reduced-motion:reduce) {
-      *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+      .gemini-reaction, .gemini-guard-glint, .dm-card::after { visibility:hidden; }
+      *, *::before, *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; }
     }
   </style>
 </head>
@@ -544,7 +632,7 @@
        LEFT / MAIN PREVIEW STAGE
        ======================================================================== -->
   <main id="preview-stage" class="relative flex-1 h-full flex flex-col overflow-hidden bg-slate-950 transition-colors">
-    <!-- Dynamic Game Footage Simulation Canvas (bright/dark alternating stress test) -->
+    <!-- Ambient tactical arena -->
     <canvas id="game-sim-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-0"></canvas>
 
     <!-- Workbench Top Toolbar -->

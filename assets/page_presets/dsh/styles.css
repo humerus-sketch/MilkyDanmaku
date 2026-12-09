@@ -1361,17 +1361,17 @@ body.preview-checker .transparency-grid { display: block; }
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
 }
 
-.event::after {
+.event.gift-arrival::after {
   content: "";
   position: absolute;
-  top: -40%;
-  bottom: -40%;
-  left: -35%;
-  width: 18%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .1), transparent);
-  transform: skewX(-18deg);
-  animation: event-sheen 5s 2s ease-in-out infinite;
+  top: 0;
+  left: 0;
+  width: 24%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent));
+  opacity: 0;
   pointer-events: none;
+  animation: event-sheen .68s ease-out;
 }
 
 .event--gift {
@@ -1529,8 +1529,8 @@ body.preview-checker .transparency-grid { display: block; }
 
 /* Entry animations */
 
-.is-enter { animation: msg-in .48s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--delay, 0ms); }
-.event.is-enter { animation-name: event-in; animation-duration: .55s; }
+.is-enter { animation: msg-in .32s cubic-bezier(.16, 1, .3, 1) both; animation-delay: var(--delay, 0ms); }
+.event.is-enter { animation-name: event-in; animation-duration: .36s; }
 .msg.is-leaving { animation: msg-out .24s ease-in both; }
 
 /* Chat footer */
@@ -2476,9 +2476,9 @@ body.is-obs .scrim { display: none !important; }
 }
 
 @keyframes event-sheen {
-  0%, 62% { left: -35%; opacity: 0; }
-  72% { opacity: .9; }
-  94%, 100% { left: 125%; opacity: 0; }
+  from { transform: translateX(0); opacity: .96; }
+  65% { opacity: .8; }
+  to { transform: translateX(320%); opacity: 0; }
 }
 
 @keyframes bar-grow {
@@ -2598,4 +2598,74 @@ body.is-obs .scrim { display: none !important; }
   .stage .msg { padding-inline: 5px; }
   .stage .msg__text, .stage .event__line { overflow-wrap: anywhere; }
   body.is-obs .identity, body.is-obs .uplink { display: none; }
+}
+
+/* Tactical signals stay on the perimeter. A pure-color capture uses the paid card as its surface. */
+.reinforcement-mark { display: inline-grid; place-items: center; gap: 1px; color: var(--rank-color, var(--accent)); }
+.reinforcement-mark i { width: 15px; height: 6px; background: currentColor; clip-path: polygon(0 75%, 50% 0, 100% 75%, 100% 100%, 50% 40%, 0 100%); }
+.event[data-rank] { border-inline-start: 2px solid var(--rank-color, var(--accent)); }
+.event[data-rank="captain"] { --rank-color: var(--cyan); }
+.event[data-rank="admiral"] { --rank-color: var(--amber); }
+.event[data-rank="governor"] { --rank-color: var(--pink); }
+.combo-meter {
+  display: inline-block; max-width: 100%; margin-inline-start: .55em; padding-block-end: 4px;
+  color: var(--accent); font: 600 .82em var(--font-mono); overflow-wrap: anywhere;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px 5px)
+    left bottom / calc(var(--ticks) * 5px) 2px no-repeat;
+}
+.tactical-signal {
+  --signal-color: var(--accent);
+  position: absolute; inset: 3px; overflow: hidden; pointer-events: none; color: var(--signal-color);
+  animation: tactical-return var(--signal-time) ease-out forwards;
+}
+.tactical-signal::before, .tactical-signal::after {
+  content: ""; position: absolute; inset: 0;
+}
+.tactical-signal::before {
+  --rail: linear-gradient(currentColor, currentColor);
+  --x: min(12%, 62px) 2px; --y: 2px min(24%, 28px);
+  background: var(--rail) left top / var(--x), var(--rail) left top / var(--y),
+    var(--rail) right bottom / var(--x), var(--rail) right bottom / var(--y);
+  background-repeat: no-repeat;
+}
+.tactical-signal[data-intensity="celebration"]::after {
+  --rail: linear-gradient(currentColor, currentColor);
+  background: var(--rail) right top / min(12%, 62px) 2px, var(--rail) left bottom / min(12%, 62px) 2px;
+  background-repeat: no-repeat;
+}
+:root[data-theme="pink"] .tactical-signal::before {
+  background: linear-gradient(0deg, currentColor 0 1px, transparent 1px 4px, currentColor 4px 6px)
+    left top / min(25%, 130px) 6px no-repeat,
+    linear-gradient(0deg, currentColor 0 1px, transparent 1px 4px, currentColor 4px 6px)
+    right bottom / min(25%, 130px) 6px no-repeat;
+}
+:root[data-theme="cyan"] .tactical-signal::before {
+  background: repeating-linear-gradient(0deg, transparent 0 3px, currentColor 3px 5px)
+    left center / 4px 58% no-repeat,
+    repeating-linear-gradient(0deg, transparent 0 3px, currentColor 3px 5px)
+    right center / 4px 58% no-repeat;
+}
+.tactical-signal[data-kind="guard"] { inset: 4px; border-inline-start: 1px solid currentColor; }
+.tactical-signal[data-kind="sc"] { --signal-color: var(--amber); }
+.tactical-signal[data-kind="sc"]::after {
+  inset: auto auto 0 0; width: 25%; height: 2px;
+  background: linear-gradient(90deg, transparent, currentColor);
+  animation: event-sheen var(--signal-time) ease-out forwards;
+}
+@keyframes tactical-return {
+  0% { opacity: .45; transform: scale(.985); }
+  24% { opacity: .95; transform: none; }
+  70% { opacity: .65; }
+  100% { opacity: 0; transform: none; }
+}
+html[data-dmj-event-motion="light"] .tactical-signal { animation: none; opacity: .55; }
+html[data-dmj-event-motion="light"] .tactical-signal::after { display: none; }
+html[data-dmj-event-motion="light"] .event.gift-arrival::after { animation-name: tactical-glint; }
+@keyframes tactical-glint { from { opacity: .65; } to { opacity: 0; } }
+html[data-dmj-event-motion="off"] :is(.msg,.event).is-enter { animation: none; }
+html[data-dmj-event-motion="off"] .event.gift-arrival::after,
+html[data-dmj-event-motion="off"] .tactical-signal { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .event.gift-arrival::after, .tactical-signal { display: none; }
 }

@@ -47,6 +47,7 @@ class PageScene(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.instance_id = ""
+        self.generation = 0
         self.status: dict = {}
         self._filter = MessageFilter.from_behavior(BehaviorConfig())
         self._entries: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
@@ -65,6 +66,7 @@ class PageScene(QObject):
         self._refresh.timeout.connect(self.refreshed.emit)
 
     def clear(self, *, new_instance: str | None = None) -> None:
+        self.generation += 1
         self.set_pin("")
         self._entries.clear()
         self._gift_key = None

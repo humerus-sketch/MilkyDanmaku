@@ -12,6 +12,9 @@
   let pinned = null;
   let arrival = 0;
   let latestGift = '';
+  let generation = null;
+  const combos = new Map();
+  const comboReceipts = new Map();
 
   const record = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const text = value => typeof value === 'string' ? value : '';
@@ -32,12 +35,51 @@
     } catch { return ''; }
   }
   function giftAmount(data) {
+    if ([false, 0, '0', 'false'].includes(data.paid)) return null;
     const coins = number(data.totalCoin);
     if (coins !== null) return coins / 1000;
-    if ([false, 0, '0'].includes(data.paid)) return null;
+    if (![true, 1, '1', 'true'].includes(data.paid)) return null;
     const unit = number(data.rPrice) ?? number(data.price);
     const count = number(data.count);
-    return unit === null || count === null ? null : unit * count / 1000;
+    if (unit === null || count === null) return null;
+    const value = number(unit * count);
+    return value === null ? null : value / 1000;
+  }
+  function giftTier(m) {
+    if (!m.paidGift || !m.amount) return 0;
+    return m.amount >= 1000 ? 2 : m.amount >= 50 ? 1 : 0;
+  }
+  function trackCombo(m) {
+    if (m.type !== 'gift' || !m.stableEvent) return;
+    const d = m.data, raw = record(m.platform.data);
+    const actor = id(raw.open_id) || id(d.openId) || id(raw.uid) || id(d.uid);
+    const combo = id(d.comboId), count = id(d.comboCount);
+    if (!m.source || !actor || actor === '0' || !combo || /^0+$/.test(combo) ||
+        !/^\d{1,40}$/.test(count) || /^0+$/.test(count)) return;
+    const group = JSON.stringify([m.instanceId, 'gift-combo', m.source, actor, combo, id(raw.gift_id) || m.giftName]);
+    const received = m.receivedAt ?? Date.now(), prev = combos.get(group);
+    const valid = prev && prev.until >= received;
+    const quantity = BigInt(count), tier = giftTier(m);
+    const receipt = m.key, old = rows.get(group);
+    const priorReceipt = comboReceipts.get(receipt);
+    if (priorReceipt && (!priorReceipt.history || m.history)) return false;
+    comboReceipts.set(receipt, {history:m.history});
+    if (comboReceipts.size > 512) comboReceipts.delete(comboReceipts.keys().next().value);
+    // During a snapshot compare with the rows reconstructed so far, not a later live count.
+    if (old && quantity <= BigInt(old.data.comboCount) && !(priorReceipt?.history && !m.history)) return false;
+    if (!m.replay && !m.history && !priorReceipt && valid && quantity <= prev.count) return false;
+    m.eventKey = receipt;
+    m.key = group;
+    m.comboGroup = group;
+    m.comboUpdate = !!valid || !!old;
+    if (priorReceipt) m.quiet = true;
+    m.comboUpgrade = !!valid && quantity > prev.count && tier > prev.tier && !prev.upgraded;
+    // Replayed older rows cannot rewind a chain or renew its deadline.
+    if (valid && quantity <= prev.count) return;
+    combos.delete(group);
+    combos.set(group, {count:quantity, tier:Math.max(tier, valid ? prev.tier : 0),
+      upgraded:m.comboUpgrade || (valid && prev.upgraded), until:received + 60000});
+    if (combos.size > 256) combos.delete(combos.keys().next().value);
   }
   function present(f) {
     const d = record(f.data), platform = record(f.platform), raw = record(platform.data);
@@ -60,11 +102,18 @@
     const endsAt = number(d.endsAt) || (number(raw.end_time) || 0) * 1000 || null;
     const startsAt = number(d.startsAt) || (number(raw.start_time) || 0) * 1000 || null;
     const translations = record(d.translations);
+    const source = text(d.source) || (platform.cmd ? 'OFFICIAL' : '');
+    const blind = d.blindGift;
+    const blindGift = blind != null && ![false, 0, '0', 'false'].includes(blind) &&
+      !(typeof blind === 'object' && [false, 0, '0', 'false'].includes(blind.status));
+    const paid = [true, 1, '1', 'true'].includes(d.paid) ||
+      (source === 'BLIVECHAT' && d.paid == null && number(d.totalCoin) > 0);
     return {
       key: JSON.stringify([f.instanceId, ...key]), type: f.type, instanceId: f.instanceId,
       serverTime: f.serverTime, receivedAt: number(f.receivedAt),
       history: f.history === true, replay: f.replay === true, data: d, platform,
-      source: text(d.source) || (platform.cmd ? 'OFFICIAL' : ''),
+      source, blindGift, stableEvent: key[0] !== 'arrival', paidGift: f.type === 'gift' && paid && !blindGift,
+      comboUpdate: false, comboUpgrade: false,
       name: hiddenAuthor ? '' : text(d.name ?? raw.uname ?? profile.uname),
       text: text(d.text), translation: text(d.translation), translations,
       displayTranslation: text(f.displayTranslation), pinToken: chat ? text(f.pinToken) : '',
@@ -95,14 +144,21 @@
       if (key === null || token) console.debug('milky-preset:pin:' + token);
     }
   }) });
-  function clear() {
+  function clear(snapshot = false) {
+    if (!snapshot) combos.clear();
+    comboReceipts.clear();
     rows.clear();
     currentStatus = null;
     arrival = 0;
     latestGift = '';
-    notify('reset');
+    notify('reset', {snapshot});
   }
-  window.addEventListener('dmj-reset', clear);
+  window.addEventListener('dmj-reset', ({detail}) => {
+    const next = detail?.generation;
+    const snapshot = Number.isSafeInteger(next) && next === generation;
+    generation = Number.isSafeInteger(next) ? next : null;
+    clear(snapshot);
+  });
   window.addEventListener('dmj-frame', event => {
     const frame = event.detail;
     if (frame?.version !== 1 || typeof frame.instanceId !== 'string') return;
@@ -124,8 +180,11 @@
       return;
     }
     const m = present(frame);
-    const previous = rows.get(m.key);
+    let previous = rows.get(m.key);
     if (previous && (!previous.history || m.history)) return;
+    m.quiet = m.history || m.replay || !!previous;
+    if (trackCombo(m) === false) return;
+    if (m.comboGroup) previous = rows.get(m.key);
     rows.set(m.key, m);
     if (m.noticeEndsAt > Date.now()) latestGift = m.key;
     while (rows.size > 200) {
@@ -135,7 +194,10 @@
       rows.delete(oldest);
       if (oldMessage !== m) notify('remove', oldMessage);
     }
-    if (rows.has(m.key)) notify('upsert', m, previous || null);
+    if (rows.has(m.key)) {
+      notify('upsert', m, previous || null);
+      if (!m.quiet) notify('live', m);
+    }
   });
   Object.defineProperty(window, 'MilkyDMJ', {
     value: Object.freeze({
@@ -145,7 +207,7 @@
       subscribe(listener) {
         listeners.add(listener);
         if (currentStatus) listener.status?.(currentStatus);
-        for (const message of rows.values()) listener.upsert?.(message, null);
+        for (const message of rows.values()) listener.upsert?.({...message, replay:true, quiet:true}, null);
         return () => listeners.delete(listener);
       }
     })

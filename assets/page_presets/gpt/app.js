@@ -19,13 +19,16 @@
     });
   }
 
-  function renderMessage(m) {
+  function renderMessage(m, quiet = false) {
     const kinds = {gift: 'gift', sc: 'superchat', guard: 'captain'};
     const kind = kinds[m.type] || 'normal';
     const article = makeElement('article', 'message');
     article.dataset.kind = kind;
     if (kind !== 'normal') article.classList.add(kind + '-message');
-    if (m.history || m.replay) article.classList.add('quiet');
+    if (m.type === 'sc' && m.amount >= 1000) article.classList.add('highlight-sc');
+    if (quiet || m.history || m.replay || m.quiet || m.comboUpdate ||
+        document.documentElement.dataset.dmjEventMotion === 'off') article.classList.add('quiet');
+    else if (m.type === 'gift') article.classList.add('gift-arrival');
     if (m.name || m.avatar) {
       const avatar = makeElement('div', 'avatar avatar-lime', Array.from(m.name)[0] || '');
       if (m.avatar) {
@@ -67,13 +70,15 @@
       }
       line.append(document.createTextNode('送出 '), makeElement('strong', 'gift-name', m.giftName || '礼物'));
       if (m.count !== null) line.append(makeElement('span', 'gift-count', ' ×' + m.count));
-      if (m.amount !== null) line.append(document.createTextNode(' · ¥' + m.amount));
-      if (m.data.blindGift?.status) line.append(document.createTextNode(' · 盲盒'));
+      if (m.amount !== null) line.append(document.createTextNode(' · 道具价值 ¥' + m.amount));
+      if (m.blindGift) line.append(document.createTextNode(' · 盲盒'));
       if (m.data.comboCount != null) line.append(document.createTextNode(' · 连击 ' + m.data.comboCount));
     } else if (m.type === 'guard') {
       const rank = ({1:'总督',2:'提督',3:'舰长'})[m.guardLevel] || '大航海';
-      line.textContent = '开通' + rank + (m.count === null ? '' : ' ×' + m.count + m.guardUnit) +
-        (m.amount === null ? '' : ' · ¥' + m.amount);
+      article.dataset.rank = ({1:'governor', 2:'admiral', 3:'captain'})[m.guardLevel] || 'unknown';
+      line.append(document.createTextNode('开通 '), makeElement('strong', 'guard-nameplate', rank));
+      line.append(document.createTextNode((m.count === null ? '' : ' ×' + m.count + m.guardUnit) +
+        (m.amount === null ? '' : ' · ¥' + m.amount)));
     } else if (m.type === 'like') {
       line.textContent = '点赞' + (m.count === null ? '' : ' ×' + m.count);
     } else if (m.emojiImgUrl) {
@@ -127,12 +132,16 @@
     const byId = id => document.getElementById(id);
     const chatList = byId('chatMessages');
     if (!chatList) return;
-    const sections = window.MilkyMessageSections.mount(chatList, (m, quiet) => {
-      const card = renderMessage(m);
-      if (quiet) card.classList.add('quiet');
-      return card;
-    });
+    const sections = window.MilkyMessageSections.mount(chatList, renderMessage);
 
+    function finishEntry(event) {
+      if (event.animationName === 'message-in') event.target.classList.add('quiet');
+      if (['frontier-gift-edge', 'frontier-gift-glint'].includes(event.animationName)) {
+        event.target.classList.remove('gift-arrival');
+      }
+    }
+    document.addEventListener('animationend', finishEntry);
+    document.addEventListener('animationcancel', finishEntry);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const defaults = {
       theme: 'acid', fontSize: 17, opacity: 84, spacing: 10,
@@ -142,6 +151,7 @@
     let settings = { ...defaults };
     const nodes = new Map();
     const counts = {chat:0,gift:0,sc:0,guard:0};
+    const activity = new Map();
     let toastTimer = null, fitFrame = null, visibleCount = 0;
     function fitMessages() {
       fitFrame = null;
@@ -195,6 +205,7 @@
       document.body.classList.toggle('hide-badges', !settings.showBadge);
       document.body.classList.toggle('show-timestamps', settings.showTime);
       document.body.classList.toggle('reduce-motion', !settings.motionEnabled);
+      window.MilkyEffects?.setPresetMotion(settings.motionEnabled);
 
       [['fontSize', 'px'], ['opacity', '%'], ['spacing', 'px']].forEach(([key, suffix]) => {
         const input = byId(key);
@@ -223,7 +234,27 @@
       if (byId('emptyChat')) byId('emptyChat').hidden = nodes.size > 0;
       for (const type of Object.keys(counts)) byId('count-' + type).textContent = counts[type];
     }
+    let activityFrame = 0;
+    function renderActivity() {
+      activityFrame = 0;
+      let likes = 0, entries = 0, receivedLike = false;
+      for (const item of activity.values()) {
+        if (item.type === 'room-enter') entries++;
+        else {
+          receivedLike = true;
+          if (Number.isFinite(item.count)) likes += item.count;
+        }
+      }
+      byId('activitySummary').textContent = [
+        receivedLike ? (likes > 0 ? '近况点赞 ' + likes : '收到点赞') : '',
+        entries > 0 ? '进场 ' + entries : ''
+      ].filter(Boolean).join(' · ');
+    }
+    function scheduleActivity() {
+      if (!activityFrame) activityFrame = window.requestAnimationFrame(renderActivity);
+    }
     function remove(m) {
+      if (activity.delete(m.key)) { scheduleActivity(); return; }
       const node = nodes.get(m.key);
       if (!node) return;
       if (Object.hasOwn(counts, node.dataset.event)) counts[node.dataset.event]--;
@@ -236,21 +267,40 @@
       const label = byId('connectionInfo').querySelector('div span');
       const transportDown = s.transport && !['ready', 'status', 'connected'].includes(s.transport);
       const states = {connecting:'正在连接 DMJ', waiting_ready:'等待 DMJ 就绪', reconnecting:'正在重连 DMJ', no_token:'请填写接收令牌', stopped:'DMJ 已断开', error:'DMJ 连接失败'};
-      label.textContent = transportDown ? (states[s.transport] || 'DMJ 未连接') : s.online ? 'B 站上游在线' : 'B 站上游离线';
+      const status = transportDown ? (states[s.transport] || 'DMJ 未连接') :
+        s.online === true ? 'B 站上游在线' : s.online === false ? 'B 站上游离线' : '等待上游状态';
+      label.textContent = status;
+      const indicator = byId('chatSignal');
+      indicator.dataset.state = transportDown ? 'waiting' : s.online === true ? 'online' : s.online === false ? 'offline' : 'waiting';
+      indicator.setAttribute('aria-label', status);
+      indicator.title = status;
       byId('connectionInfo').classList.toggle('dmj-online', !transportDown && s.online === true);
     }
     function reset() {
       chatList.replaceChildren();
       nodes.clear();
+      activity.clear();
+      if (activityFrame) window.cancelAnimationFrame(activityFrame);
+      renderActivity();
       for (const k of Object.keys(counts)) counts[k] = 0;
       byId('connectionInfo').querySelector('div span').textContent = '等待连接';
       byId('connectionInfo').classList.remove('dmj-online');
+      const indicator = byId('chatSignal');
+      indicator.dataset.state = 'waiting';
+      indicator.setAttribute('aria-label', '等待连接');
+      indicator.title = '等待连接';
       updateCounts();
     }
-    function upsert(m) {
+    function upsert(m, previous) {
+      if (m.type === 'like' || m.type === 'room-enter') {
+        activity.set(m.key, m);
+        if (activity.size > 40) activity.delete(activity.keys().next().value);
+        scheduleActivity();
+        return;
+      }
       if (sections.isNotice(m)) return;
-      const card = renderMessage(m);
       const old = nodes.get(m.key);
+      const card = renderMessage(m, Boolean(old || previous));
       sections.decorate(m, card);
       if (old) old.replaceWith(card);
       else chatList.append(card);
@@ -305,6 +355,7 @@
       if (!stage) return;
       const transparent = stage.classList.toggle('stage-transparent');
       byId('previewToggle').setAttribute('aria-pressed', String(transparent));
+      window.MilkyEffects?.reconcile();
       if (byId('previewModeText')) byId('previewModeText').textContent = transparent ? '透明预览' : '游戏画面';
     });
 
@@ -407,6 +458,17 @@
       if (window.dmjStreamScene) document.body.append(byId('gameBackdrop'));
       document.body.append(byId('chatOverlay'));
     }
+    window.MilkyEffects?.mount({
+      surface: byId(window.dmjSurface === 'obs' ? 'gameBackdrop' : 'previewStage'),
+      cardOnly: () => byId('previewStage').classList.contains('stage-transparent'),
+      play(effect, layer) {
+        const outline = makeElement('div', 'frontier-signal');
+        outline.dataset.kind = effect.kind;
+        outline.dataset.intensity = effect.intensity;
+        outline.style.setProperty('--signal-time', effect.durationMs + 'ms');
+        layer.append(outline);
+      }
+    });
     applySettings();
     reset();
     window.MilkyDMJ.subscribe({reset, status:setStatus, upsert, remove});

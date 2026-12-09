@@ -55,3 +55,73 @@ html.obs.dmj-stream-scene #gameBackdrop .game-art { object-position: 17.5% 50%; 
   from { transform: scale(1.03); }
   to { transform: translateX(-1.2%) scale(1.08); }
 }
+
+.chat-live-dot { background: #88929a; box-shadow: none; }
+.chat-live-dot[data-state="online"] { background: var(--accent); }
+.chat-live-dot[data-state="offline"] { background: #d39a68; }
+.guard-nameplate {
+  display: inline-block; padding: 0 .35em; color: #c2e4f4; border: 1px solid #85b9d0;
+  font-size: .93em; line-height: 1.35;
+}
+.captain-message[data-rank="admiral"] .guard-nameplate { border: 3px double #bbcaf8; color: #e2e7ff; }
+.captain-message[data-rank="governor"] .guard-nameplate {
+  border: 3px double #efc485; box-shadow: inset 2px 0 #efc485; padding-inline-start: .6em; color: #ffe2b5;
+}
+.captain-message[data-rank="unknown"] .guard-nameplate { border-style: dashed; color: inherit; }
+.gift-message.gift-arrival::after {
+  content: ""; position: absolute; inset: 3px auto 3px 0; width: 2px;
+  background: var(--accent); opacity: 0; pointer-events: none;
+  animation: frontier-gift-edge .68s ease-out forwards;
+}
+@keyframes frontier-gift-edge {
+  from { opacity: .9; transform: scaleY(.4); }
+  35% { opacity: .75; transform: scaleY(1); }
+  to { opacity: 0; transform: scaleY(1); }
+}
+.frontier-signal {
+  --edge: var(--accent);
+  position: absolute; inset: 4px; overflow: hidden; pointer-events: none; color: var(--edge);
+  animation: frontier-edge-fade var(--signal-time) ease-out forwards;
+}
+.frontier-signal::before, .frontier-signal::after {
+  content: ""; position: absolute; top: 0; right: 0; width: clamp(18px, 13%, 110px); height: 18%;
+  border-top: 1px solid; border-right: 1px solid;
+}
+.frontier-signal::after { display: none; top: auto; right: auto; bottom: 0; left: 0; transform: rotate(180deg); }
+.frontier-signal[data-intensity="celebration"]::after { display: block; }
+.frontier-signal[data-kind="sc"] { --edge: #f1bd72; }
+.frontier-signal[data-kind="sc"]::before, .frontier-signal[data-kind="sc"]::after {
+  border-width: 3px; border-style: double double none none;
+  background: radial-gradient(ellipse at top right, rgba(238,175,91,.16), transparent 73%);
+}
+body[data-theme="ice"] .frontier-signal::before {
+  width: 3px; height: min(42%, 100px); border: 0;
+  background: repeating-linear-gradient(0deg, currentColor 0 2px, transparent 2px 4px);
+  animation: frontier-scan var(--signal-time) ease-out forwards;
+}
+body[data-theme="violet"] .frontier-signal::before, body[data-theme="violet"] .frontier-signal::after {
+  border: 0; width: 20px; height: 16px;
+  background: linear-gradient(currentColor,currentColor) right top / 16px 4px no-repeat,
+    linear-gradient(currentColor,currentColor) right 4px / 4px 12px no-repeat,
+    linear-gradient(currentColor,currentColor) left 4px / 4px 4px no-repeat;
+}
+body[data-theme="violet"] .frontier-signal { animation-timing-function: steps(4,end); }
+@keyframes frontier-edge-fade {
+  0% { opacity: .35; } 24% { opacity: .88; } 62% { opacity: .7; } 100% { opacity: 0; }
+}
+@keyframes frontier-scan { from { transform: translateY(0); } to { transform: translateY(48%); } }
+html[data-dmj-event-motion="light"] .frontier-signal { opacity: .55; animation: none; }
+html[data-dmj-event-motion="light"] .frontier-signal::before { animation: none; }
+html[data-dmj-event-motion="light"] .frontier-signal::after { display: none; }
+html[data-dmj-event-motion="off"] .message { animation: none; }
+html[data-dmj-event-motion="off"] .gift-arrival::after,
+html[data-dmj-event-motion="off"] .frontier-signal { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .gift-message.gift-arrival::after, .frontier-signal { display: none; }
+}
+
+.superchat-message.highlight-sc { border-block-start: 3px double #e4b56b; }
+#activitySummary { color: #c6d4cc; font: 11px/1.4 sans-serif; letter-spacing: 0; }
+
+html[data-dmj-event-motion="light"] .gift-message.gift-arrival::after { animation-name: frontier-gift-glint; }
+@keyframes frontier-gift-glint { from { opacity: .6; } to { opacity: 0; } }

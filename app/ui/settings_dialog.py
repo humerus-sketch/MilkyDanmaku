@@ -512,10 +512,27 @@ class SettingsDialog(QDialog):
         for preset in list_page_presets(self._store.home):
             combo.addItem(preset.name, preset.id)
         combo.setCurrentIndex(combo.findData(self.cfg.ui.page_preset))
-        combo.currentIndexChanged.connect(
-            lambda index: self._set("ui", "page_preset", combo.itemData(index)) if index >= 0 else None
-        )
+        motion = QComboBox()
+        for mode in ("standard", "light", "off"):
+            motion.addItem(tr("page.motion." + mode), mode)
+
+        def select_preset(index: int) -> None:
+            if index >= 0:
+                preset_id = combo.itemData(index)
+                self._set("ui", "page_preset", preset_id)
+                motion.blockSignals(True)
+                motion.setCurrentIndex(motion.findData(self.cfg.ui.page_event_modes.get(preset_id, "standard")))
+                motion.blockSignals(False)
+
+        def select_motion(index: int) -> None:
+            if combo.currentIndex() >= 0 and index >= 0:
+                self.cfg.ui.page_event_modes[combo.currentData()] = motion.itemData(index)
+
+        combo.currentIndexChanged.connect(select_preset)
+        motion.currentIndexChanged.connect(select_motion)
+        select_preset(combo.currentIndex())
         form.addRow(tr("page.active"), combo)
+        form.addRow(tr("page.motion"), motion)
         self._add_int(form, "ui", "page_zoom", "page.zoom", 25, 300, 5, True, " %")
         button = QPushButton(tr("page.import"))
         button.clicked.connect(lambda: self._import_page(combo))

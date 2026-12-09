@@ -107,8 +107,9 @@ body.obs{background:transparent;overflow:hidden}
 .hh-r{display:flex;align-items:center;gap:calc(10px*var(--s))}
 .hh-live{display:flex;align-items:center;gap:.4em;font:800 .7em/1 var(--f-d);letter-spacing:.08em;color:#ff4757;white-space:nowrap}
 .hh-live em{font-style:normal}
-.narrow .hh-live em{display:none}
-.hh-live i{width:.7em;height:.7em;border-radius:50%;background:#ff3347;box-shadow:0 0 8px #ff3347;animation:blink 1.2s steps(2,start) infinite}
+.narrow .hh-live em{font-size:.65em}
+.narrow .hh-live [data-live-label]{display:none}
+.hh-live i{width:.7em;height:.7em;border-radius:50%}
 .hh-ti{flex:1;display:flex;align-items:baseline;gap:.5em;white-space:nowrap;overflow:hidden}
 .hh-ti b{overflow:hidden;text-overflow:ellipsis;font:800 .86em/1.2 var(--f-d);letter-spacing:.06em}
 .hh-ti small{font-size:.74em;color:var(--mut)}
@@ -132,7 +133,6 @@ body.obs{background:transparent;overflow:hidden}
 .bfs:empty{display:none}
 .bf{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:calc(3px*var(--s));animation:bfin .4s cubic-bezier(.2,1.5,.4,1) both}
 .bf.q{animation:none}
-.bf.out{animation:bfout .35s ease-in forwards}
 .bf-i{position:relative;display:block;width:calc(38px*var(--s));height:calc(38px*var(--s));background:#0b0f1c;box-shadow:0 0 0 2px rgb(var(--rc)),0 0 10px rgb(var(--rc)/.55)}
 .bf-i svg{position:absolute;inset:0;width:100%;height:100%;display:block}
 .bf-cd{--p:1;position:absolute;inset:0;background:conic-gradient(rgb(0 0 0/.64) calc((1 - var(--p))*360deg),transparent 0);animation:cd linear forwards}
@@ -191,43 +191,15 @@ body.obs{background:transparent;overflow:hidden}
 .hp{height:calc(4px*var(--s));background:rgb(var(--rc)/.2)}
 .hp i{display:block;height:100%;background:rgb(var(--rc));transform-origin:left;animation:hp linear forwards}
 
-/* 成就 / 掉落横幅 */
-.bnl{position:absolute;left:0;right:0;top:0;z-index:5;padding:0 calc(12px*var(--s));pointer-events:none}
-.bn{position:relative;margin-top:calc(8px*var(--s));animation:bnin .55s cubic-bezier(.2,1.25,.35,1) both}
-.bn.out{animation:bnout .4s ease-in forwards}
-.bn-ray{position:absolute;left:50%;top:50%;width:calc(440px*var(--s));height:calc(440px*var(--s));margin:calc(-220px*var(--s)) 0 0 calc(-220px*var(--s));border-radius:50%;background:repeating-conic-gradient(rgb(var(--rc)/.32) 0 7deg,transparent 7deg 20deg);-webkit-mask-image:radial-gradient(closest-side,#000 20%,transparent 100%);animation:spin 9s linear infinite}
-.bn-c{position:relative;display:flex;align-items:center;gap:calc(12px*var(--s));padding:calc(12px*var(--s)) calc(14px*var(--s))}
-.bn-e{flex:none;display:block;width:calc(56px*var(--s));height:calc(56px*var(--s));color:rgb(var(--rc))}
-.bn-e svg{width:100%;height:100%}
-.bn-t{display:flex;flex-direction:column;gap:2px}
-.bn-t small{font:800 .64em/1.2 var(--f-d);letter-spacing:.1em;color:rgb(var(--rc))}
-.bn-t b{font-size:1.4em;line-height:1.15;overflow-wrap:anywhere}
-.bn-t em{font-style:normal;font-size:.9em}
-.bn-r{display:inline-block;margin-left:.5em;padding:0 .4em;font-size:.86em;color:#0b0d16;background:rgb(var(--rc));text-shadow:none}
-.pt{position:absolute;left:50%;top:50%;width:calc(6px*var(--s));height:calc(6px*var(--s));background:rgb(var(--rc));animation:pt 1.1s cubic-bezier(.1,.8,.25,1) both}
-.hud.shake{animation:shake .5s}
-
 /* 进出场与提示动画 */
 .hud .m.q,.hud .q .mi::after{animation:none}
 .hud .q .mi::after{opacity:0}
-.hud .m.up{animation:upg .5s ease-out}
-.hud .m.out{animation:mout .4s ease-in forwards}
 @property --p{syntax:"<number>";inherits:false;initial-value:1}
 @keyframes cd{from{--p:1}to{--p:0}}
 @keyframes hp{from{transform:scaleX(1)}to{transform:scaleX(0)}}
-@keyframes blink{to{visibility:hidden}}
 @keyframes pop{from{transform:scale(1.9)}to{transform:none}}
 @keyframes lvup{0%{opacity:0;transform:scale(.6)}15%{opacity:1;transform:scale(1.08)}30%{transform:none}80%{opacity:1}100%{opacity:0}}
 @keyframes bfin{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:none}}
-@keyframes bfout{to{opacity:0;transform:scale(.4)}}
-@keyframes bnin{from{opacity:0;transform:scale(.7)}60%{opacity:1}to{opacity:1;transform:none}}
-@keyframes bnout{to{opacity:0;transform:translateY(-12px) scale(.96)}}
-@keyframes spin{to{transform:rotate(1turn)}}
-@keyframes pt{from{opacity:1;transform:translate(0,0) rotate(0)}to{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}
-@keyframes shake{0%,100%{transform:none}20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-2px)}60%{transform:translate(-3px,-1px)}80%{transform:translate(2px,1px)}}
-@keyframes upg{from{transform:scale(1.05)}to{transform:none}}
-@keyframes mout{to{opacity:0;transform:translateX(-16px)}}
-@media (prefers-reduced-motion:reduce){.pv .m,.pv .mi::after,.pv .bn,.pv .bn-ray,.pv .pt,.pv .cb b,.pv .hh-live i,.pv .hud.shake,.pv .bf{animation:none!important}.pv .hh-bar i{transition:none}}
 /* ========== 主题一：赛博 HUD ========== */
 .t-cyber{--line:46 230 255;--hot:255 60 190;--pan:7 11 24;--ink:#eaf5ff;--mut:#8fa1bf;--nmc:120 232 255;--f-d:"Orbitron",var(--cjk);--f-n:"Chakra Petch",var(--cjk)}
 .t-cyber .g3{--nmc:var(--c2)}.t-cyber .g2{--nmc:var(--c3)}.t-cyber .g1{--nmc:var(--c4)}
@@ -247,10 +219,6 @@ body.obs{background:transparent;overflow:hidden}
 .t-cyber .sc .mi{padding:0;background:rgb(var(--pan)/var(--op));clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px));box-shadow:inset 0 0 0 1px rgb(var(--rc)/.85)}
 .t-cyber .sh{background:linear-gradient(90deg,rgb(var(--rc)),rgb(var(--rc)/.55))}
 .t-cyber .sy .mi{padding:calc(3px*var(--s)) calc(14px*var(--s)) calc(3px*var(--s)) calc(10px*var(--s));background:rgb(var(--pan)/var(--op));box-shadow:inset 2px 0 0 rgb(var(--rc)/.8);clip-path:polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,0 100%)}
-.t-cyber .bn-c{background:linear-gradient(105deg,rgb(var(--rc)/.5),transparent 58%),rgb(var(--pan));box-shadow:inset 0 0 0 1px rgb(var(--rc)),0 0 30px rgb(var(--rc)/.55)}
-.t-cyber .bn-c::before,.t-cyber .bn-c::after{content:"";position:absolute;width:14px;height:14px;border:2px solid #fff}
-.t-cyber .bn-c::before{left:-4px;top:-4px;border-right:0;border-bottom:0}
-.t-cyber .bn-c::after{right:-4px;bottom:-4px;border-left:0;border-top:0}
 .t-cyber .bf-i{clip-path:polygon(0 0,72% 0,100% 28%,100% 100%,0 100%);box-shadow:inset 0 0 0 2px rgb(var(--rc))}
 @keyframes cyin{from{opacity:0;transform:translateX(-22px)}to{opacity:1;transform:none}}
 @keyframes sweep{to{transform:translateX(100%)}}
@@ -258,7 +226,7 @@ body.obs{background:transparent;overflow:hidden}
 /* ========== 主题二：像素街机 ========== */
 .t-arcade{--line:255 214 64;--hot:255 79 163;--pan:20 15 50;--ink:#ffffff;--mut:#aab1ea;--nmc:255 214 64;--f-d:"Press Start 2P",var(--cjk);--f-n:"Silkscreen",var(--cjk);--px:calc(4px*var(--s));text-shadow:2px 2px 0 #000;font-synthesis:none}
 .t-arcade .g3{--nmc:var(--c2)}.t-arcade .g2{--nmc:var(--c3)}.t-arcade .g1{--nmc:var(--c4)}
-.t-arcade .hh,.t-arcade .mi,.t-arcade .bn-c{--bc:var(--rc);box-shadow:0 calc(-1*var(--px)) 0 0 rgb(var(--bc)),0 var(--px) 0 0 rgb(var(--bc)),calc(-1*var(--px)) 0 0 0 rgb(var(--bc)),var(--px) 0 0 0 rgb(var(--bc)),inset 0 calc(-3px*var(--s)) 0 rgb(0 0 0/.35)}
+.t-arcade .hh,.t-arcade .mi{--bc:var(--rc);box-shadow:0 calc(-1*var(--px)) 0 0 rgb(var(--bc)),0 var(--px) 0 0 rgb(var(--bc)),calc(-1*var(--px)) 0 0 0 rgb(var(--bc)),var(--px) 0 0 0 rgb(var(--bc)),inset 0 calc(-3px*var(--s)) 0 rgb(0 0 0/.35)}
 .t-arcade .hh{--bc:var(--line);margin:var(--px) var(--px) calc(2px*var(--s));padding:calc(8px*var(--s)) calc(10px*var(--s));background:rgb(var(--pan)/var(--op))}
 .t-arcade .hh-live,.t-arcade .hh-ti b,.t-arcade .hh-lv small,.t-arcade .hh-lv b{font-weight:400}
 .t-arcade .hh-live{color:#ff5a5a;font-size:.6em}
@@ -287,17 +255,12 @@ body.obs{background:transparent;overflow:hidden}
 .t-arcade .cb{font-family:"Press Start 2P",var(--cjk)}
 .t-arcade .cb small{font-size:.6em;font-weight:400}
 .t-arcade .cb b{font-size:1.05em;font-weight:400;font-style:normal}
-.t-arcade .combo .cb{animation:rainbow .8s steps(1,end) infinite}
 .t-arcade .combo .cb::after{font-size:.4em;font-weight:400;letter-spacing:0}
 .t-arcade .sc .mi{padding:0}
 .t-arcade .sh{font:400 .58em/1.4 "Press Start 2P",var(--cjk);letter-spacing:0}
 .t-arcade .sp{font:400 1.3em/1 "Press Start 2P",var(--cjk)}
 .t-arcade .hp{height:calc(6px*var(--s))}
 .t-arcade .hp i{background:repeating-linear-gradient(90deg,rgb(var(--rc)) 0 8px,rgb(var(--rc)/.55) 8px 10px)}
-.t-arcade .bn-c{background:rgb(var(--pan))}
-.t-arcade .bn-t small{font-weight:400;font-size:.56em;letter-spacing:0;animation:blink .5s steps(2,start) 6}
-.t-arcade .bn-ray{animation-timing-function:steps(18)}
-.t-arcade .pt{width:calc(8px*var(--s));height:calc(8px*var(--s))}
 .t-arcade .bf-i{box-shadow:0 0 0 2px #000,0 0 0 calc(4px*var(--s)) rgb(var(--rc))}
 .t-arcade .bf-p,.t-arcade .bf-t{font-weight:400}
 @keyframes arin{0%{opacity:0;transform:translateY(12px)}50%{opacity:1;transform:translateY(-3px)}100%{opacity:1;transform:none}}
@@ -336,11 +299,6 @@ body.obs{background:transparent;overflow:hidden}
 .t-tactical .sh{font-size:.76em;letter-spacing:.14em;background:repeating-linear-gradient(-45deg,rgb(var(--rc)) 0 10px,rgb(var(--rc)/.78) 10px 20px)}
 .t-tactical .sy .mi{padding:calc(2px*var(--s)) calc(12px*var(--s)) calc(2px*var(--s)) calc(10px*var(--s));background:rgb(var(--pan)/var(--op));box-shadow:inset 2px 0 0 rgb(var(--rc)/.8)}
 .t-tactical .sy .mi::before{display:none}
-.t-tactical .bn-ray{display:none}
-.t-tactical .bn-c{padding-top:calc(18px*var(--s));background:rgb(var(--pan));box-shadow:inset 0 0 0 1px rgb(var(--rc)/.8),0 10px 30px rgb(0 0 0/.5)}
-.t-tactical .bn-c::before{content:"";position:absolute;left:0;right:0;top:0;height:calc(6px*var(--s));background:repeating-linear-gradient(-45deg,rgb(var(--rc)) 0 8px,transparent 8px 16px)}
-.t-tactical .bn-t small{font-size:.74em;letter-spacing:.2em}
-.t-tactical .pt{width:calc(3px*var(--s));height:calc(14px*var(--s))}
 .t-tactical .bf-i{box-shadow:0 0 0 1px rgb(var(--rc)),inset 0 -3px 0 rgb(var(--rc))}
 @keyframes tcin{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
 @keyframes tflash{from{opacity:1;transform:scaleX(1)}to{opacity:0;transform:scaleX(0)}}
@@ -404,6 +362,59 @@ textarea:focus-visible{outline:2px solid rgb(var(--acc));outline-offset:2px}
 #cpMsg{min-height:1.4em;margin-top:8px;color:rgb(var(--acc))}
 
 .dmj-subtitle{display:block;color:var(--muted,#b9ccd9);font-size:.88em;margin-top:.22em;overflow-wrap:anywhere}.slot img{max-width:100%;max-height:100%;object-fit:contain} .hh-live em{white-space:nowrap;font-size:.75em}
+/* Shared controller owns the event lifetime. All decoration stays on the perimeter. */
+.cl-fx{position:absolute;inset:1px;overflow:hidden;pointer-events:none;color:rgb(var(--rc));animation:cl-fx-life var(--event-ms) linear both}
+.cl-fx::before,.cl-fx::after{content:"";position:absolute;top:0;right:0;height:2px;width:28%;transform-origin:right;background:linear-gradient(90deg,transparent,currentColor);animation:cl-beam .48s ease-out both}
+.cl-fx::after{top:auto;right:auto;bottom:0;left:0;width:17%;transform:rotate(180deg);animation:none}
+.cl-fx.guard::before{height:4px;width:32%}
+.cl-fx.sc::after{height:3px;width:36%}
+.cl-fx.celebration::before{width:48%}
+.cl-legend{position:absolute;top:var(--legend-top);right:12px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);height:25px;padding:0 8px;font:700 12px/1.2 var(--f-d);color:rgb(var(--rc));background:rgb(var(--pan)/.94);border:1px solid currentColor;white-space:nowrap}
+.cl-legend svg{width:17px;height:17px;flex:none}
+.cl-legend span{overflow:hidden;text-overflow:ellipsis}
+.cl-spark{position:absolute;top:calc(var(--legend-top) + 13px);right:5px;width:10px;height:2px;background:currentColor;transform-origin:right;animation:cl-spark .8s ease-out both}
+.t-arcade .cl-fx::before,.t-arcade .cl-fx::after{height:4px;background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 9px);animation-timing-function:steps(4,end)}
+.t-arcade .cl-legend{border-width:2px;border-style:dashed;animation:cl-grade .3s steps(3,end) both}
+.t-arcade .cl-spark{width:7px;height:7px;clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%);animation-timing-function:steps(5,end)}
+.t-tactical .cl-fx::before,.t-tactical .cl-fx::after{height:32%;width:3px;background:repeating-linear-gradient(-45deg,currentColor 0 4px,transparent 4px 7px);transform-origin:top;animation:cl-rank .4s ease-out both}
+.t-tactical .cl-legend{border-width:0 3px;font-family:var(--f-n);letter-spacing:.06em}
+.t-tactical .cl-spark{height:3px;width:8px;transform:skewX(-28deg)}
+.dmj-effect-layer[data-scope="card"] .cl-fx::before,.dmj-effect-layer[data-scope="card"] .cl-fx::after,.m .cl-fx::before,.m .cl-fx::after{max-width:44px;max-height:18px}
+.dmj-effect-layer[data-scope="card"] :is(.cl-spark,.cl-legend),.m :is(.cl-spark,.cl-legend){display:none}
+@keyframes cl-fx-life{0%{opacity:.7}15%,65%{opacity:1}100%{opacity:0}}
+@keyframes cl-beam{from{transform:scaleX(.14)}to{transform:scaleX(1)}}
+@keyframes cl-grade{from{transform:translateY(4px)}to{transform:translateY(0)}}
+@keyframes cl-rank{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+@keyframes cl-spark{from{opacity:.95;transform:translate(0,0)}to{opacity:0;transform:translate(var(--spark-x),var(--spark-y))}}
+
+.hud .hh-live{color:var(--mut)}
+.hud .hh-live i{color:inherit;background:currentColor;box-shadow:none;animation:none}
+.hud .hh-live[data-upstream="online"]{color:#6ae6bf}
+.hud .hh-live[data-upstream="offline"]{color:#ef9c81}
+.hud .hh-live[data-upstream="online"][data-live="yes"] i{box-shadow:0 0 6px currentColor;animation:cl-live 2.8s ease-in-out infinite}
+@keyframes cl-live{50%{opacity:.55}}
+.no-exp .hh-up{display:none}
+.hud .gf .gb{min-width:0}
+.hud .gf .cb{display:flex;flex-flow:column;align-items:flex-end;max-width:42%;min-width:0;gap:.14em}
+.hud .gf .cb b{max-width:100%;overflow-wrap:anywhere;line-height:1.15}
+.hud .gf .cb small{font-family:var(--cjk);font-size:.65em}
+.hud .combo .cb::after{content:none}
+.t-arcade .cb.hit b{animation:rainbow .5s steps(4,end) both,pop .3s steps(3,end) both}
+html[data-dmj-event-motion="light"] .cl-fx::before,html[data-dmj-event-motion="light"] .cl-fx::after{animation:none;max-width:40px;max-height:16px}
+html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) :is(.cl-spark,.cl-legend){display:none}
+html[data-dmj-event-motion="off"] .cl-fx{display:none}
+html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(.cb.hit b,.hh-up,.gf,.gd,.sc,.bf){animation:none}
+html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(.gf,.gd,.sc) .mi::after,.hud .q .mi::after{animation:none;opacity:0}
+.hud .m.q,.hud .bf.q{animation:none}
+@media(prefers-reduced-motion:reduce){
+  .hud .m,.hud .mi::after,.hud .cb b,.hud .bf,.hud .hh-up,.hud .hh-live i,.hud .cl-fx,.hud .cl-fx::before,.hud .cl-fx::after{animation:none!important}
+  .hud .mi::after{opacity:0!important}
+  .hud .cl-spark,.hud .cl-legend,.hud .hp,.hud .bf-cd{display:none}
+  .hud .hh-bar i{transition:none}
+}
+.hud #sLike[hidden]{display:none}
+.hud .m.en,.hud .en .mi::after{animation:none}
+.hud .en .mi::after{opacity:0}
 </style>
 </head>
 <body>
@@ -466,16 +477,15 @@ textarea:focus-visible{outline:2px solid rgb(var(--acc));outline-offset:2px}
 <main class="hud t-cyber" id="hud">
 <header class="hh">
 <div class="hh-r">
-<span class="hh-live"><i></i><em id="hostState">待连接</em></span>
+<span class="hh-live" data-upstream="waiting"><i></i><em id="hostState">待连接</em><em data-live-label></em></span>
 <span class="hh-ti"><b data-k="title">COMBAT FEED</b><small data-k="sub">战斗频道</small></span>
-<span class="hh-st"><span class="hh-s"><b id="sApm">0</b><small data-k="apm">APM</small></span><span class="hh-s"><b id="sPly">0</b><small data-k="ply">玩家</small></span></span>
+<span class="hh-st"><span class="hh-s lk" id="sLike" title="最近十秒点赞" hidden><b></b><small>点赞</small></span><span class="hh-s"><b id="sApm">0</b><small data-k="apm">APM</small></span><span class="hh-s"><b id="sPly">0</b><small data-k="ply">玩家</small></span></span>
 </div>
 <div class="hh-x"><span class="hh-lv"><small data-k="lv">LV</small><b id="sLv">1</b></span><span class="hh-bar"><i id="sBar"></i></span><span class="hh-xp" id="sXp">0/100</span></div>
 <b class="hh-up" id="sUp" data-k="lvup">LEVEL UP</b>
 </header>
 <div class="bfs" id="buffs"></div>
 <div class="fw" id="fw"><ol class="fd" id="feed"></ol></div>
-<div class="bnl" id="bnl"></div>
 </main>
 </section>
 
@@ -548,9 +558,9 @@ textarea:focus-visible{outline:2px solid rgb(var(--acc));outline-offset:2px}
     window.MilkyPreferences?.set({c:{...C},bg:P.bg});
   }
   load();
-  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const $ = s => document.querySelector(s);
-const hud = $('#hud'), feed = $('#feed'), fw = $('#fw'), bfs = $('#buffs'), bnl = $('#bnl');
+const hud = $('#hud'), feed = $('#feed'), fw = $('#fw'), bfs = $('#buffs');
 let sections;
 
 const LB = {
@@ -565,7 +575,6 @@ const ESC = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ESC[c]);
 const txt = s => esc(s).replace(/\[([^\[\]<>]{1,8})\]/g, '<span class="emo">$1</span>');
 const hash = s => { let h = 2166136261; s = String(s); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
-const rnd = (a, b) => a + Math.random() * (b - a);
 const ico = (id, cls) => `<svg${cls ? ` class="${cls}"` : ''} aria-hidden="true"><use href="#${id}"/></svg>`;
 const IC = new Map();
 function identicon(name){
@@ -601,7 +610,7 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
   const S = {apm:[],users:new Set(),lv:1,xp:0};
   let offset = 0;
   
-  let bannerTimer;
+  const likes = new Map();
   const now = () => Date.now() + offset;
   function asset(value) {
     if (typeof value !== 'string' || !value) return '';
@@ -631,13 +640,25 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     const meta = e.mirror ? '<span class="tg">跨房</span>' : `${tags(e)}${gic(g)}${medal(e.medal)}${+e.ul ? `<span class="lv">LV${+e.ul}</span>` : ''}<span class="nm">${esc(e.uname)}</span>${e.uname?'<span class="co">：</span>':''}`;
     return mk('dm'+gcls(g),`<div class="mi">${e.mirror?'':av(e)}<p class="tx">${meta}<span class="ct">${inlineText(e)}</span>${caption(e)}</p></div>`);
   }
-  function rGift(m,quiet) {
-    const e=fields(m), t=tGift(m.amount,Number.isFinite(m.amount) && m.amount>0);
+  function rGift(m) {
+    const e=fields(m), d=m.data || {};
+    const paid=m.paidGift;
+    const t=tGift(m.amount,paid && Number.isFinite(m.amount));
+    const value=(paid || m.blindGift) && Number.isFinite(m.amount) ? '道具价值 '+yuan(m.amount) : '';
+    const blind=m.blindGift ? '盲盒 · ' : '';
     const icon=asset(m.giftIcon);
     const name=m.giftName || '礼物';
-    const qty = m.count != null ? `<div class="cb"><small>×</small><b>${esc(m.count)}</b></div>` : '';
-    const node=mk('gf r'+t,`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="礼物">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span><span class="pr">${yuan(m.amount)}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">投喂</span> <b class="gn">${esc(name)}</b></p></div>${qty}</div>`);
-    if (!quiet && t>=4) banner({k:'drop', t, name:e.uname,line:'投喂 '+name+(m.count!=null?' ×'+m.count:'')});
+    const comboId=d.comboId;
+    const hasId=typeof comboId==='string' ? comboId.trim()!=='' && comboId!=='0' : Number.isSafeInteger(comboId) && comboId>0;
+    const rawCount=d.comboCount;
+    const count=typeof rawCount==='string' && /^\d+$/.test(rawCount) && /[1-9]/.test(rawCount) ? rawCount :
+      Number.isSafeInteger(rawCount) && rawCount>0 ? String(rawCount) : '';
+    const combo=hasId && count!=='';
+    const hit=combo && m.comboUpdate && !m.quiet && !m.replay && !m.history ? ' hit' : '';
+    const qty=combo ? `<div class="cb${hit}"><small>连击累计</small><b>${esc(count)}</b></div>` :
+      m.count!=null ? `<div class="cb"><b>×${esc(m.count)}</b></div>` : '';
+    const batch=combo && m.count!=null ? ' ×'+esc(m.count) : '';
+    const node=mk('gf r'+t+(combo?' combo':''),`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="礼物">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span><span class="pr">${value}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">投喂</span> <b class="gn">${blind}${esc(name)}</b>${batch}</p></div>${qty}</div>`);
     return node;
   }
   function removeBuff(key) {
@@ -645,9 +666,9 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     if (buff) { buff.n.remove(); BF.delete(key); }
   }
   function rSC(m,quiet) {
-    const e=fields(m), price=yuan(m.amount), t=Number.isFinite(m.amount)?tSC(m.amount):2;
+    const e=fields(m), price=yuan(m.amount), t=Number.isFinite(m.amount)?tSC(m.amount):0;
     const timed=Number.isFinite(m.displayEndsAt) && m.displayEndsAt>Date.now();
-    const duration=timed && Number.isFinite(m.startsAt) && m.startsAt < m.endsAt ? (m.endsAt-m.startsAt)/1000 : null;
+    const duration=timed && Number.isFinite(m.startsAt) && Number.isFinite(m.endsAt) && m.startsAt < m.endsAt ? (m.endsAt-m.startsAt)/1000 : null;
     const animation=duration?`animation-duration:${duration}s;animation-delay:-${Math.max(0,duration-(m.displayEndsAt-Date.now())/1000)}s`:'';
     const node=mk('sc r'+t,`<div class="mi"><div class="sh"><span class="sl" data-k="quest">${lb('quest')}</span><span class="sp">${price}</span></div><div class="su">${av(e)}<span class="nm">${esc(e.uname)}</span>${medal(e.medal)}</div><p class="st">${inlineText(e)}${caption(e)}</p>${animation?`<div class="hp"><i style="${animation}"></i></div>`:''}</div>`);
     if (timed) {
@@ -665,47 +686,59 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     }
     return node;
   }
-  function rGuard(m,quiet) {
-    const e=fields(m), g=e.guard, t=GT[g]||1, name=GN[g]||'大航海';
+  function rGuard(m) {
+    const e=fields(m), g=e.guard, t=GT[g]||0, name=GN[g]||'大航海';
     const count=m.count!=null?' ×'+m.count+' '+m.guardUnit:'';
-    const node=mk('gd g'+g+' r'+t,`<div class="mi"><span class="emb">${ico(g?'k'+g:'j1')}</span><div class="gb"><div class="gt"><span class="rk" data-k="achCn">${lb('achCn')}</span><span class="pr">${RN[t]} ${RE[t]} ${yuan(m.amount)}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">开通了</span> <b class="gn">${name}</b><span class="mo">${esc(count)}</span></p></div></div>`);
-    if (!quiet) banner({k:'ach', t, g, name:e.uname,line:'开通了 '+name+count});
+    const node=mk('gd g'+g+' r'+t,`<div class="mi"><span class="emb">${ico(g?'k'+g:'j1')}</span><div class="gb"><div class="gt"><span class="rk" data-k="achCn">${lb('achCn')}</span><span class="pr">${g?RN[t]+' '+RE[t]+' ':''}${yuan(m.amount)}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">开通了</span> <b class="gn">${name}</b><span class="mo">${esc(count)}</span></p></div></div>`);
     return node;
   }
   function rSys(m) {
     const e=fields(m);
-    const names={'room-enter':'进入直播间','live-start':'开播','live-end':'下播','interaction-end':'互动结束','platform-event':'平台事件',like:'点赞'};
-    const k=m.type==='like'?'lk':m.type==='room-enter'?'en':'in';
-    const desc=m.type==='like'?(m.count!=null?' ×'+m.count:''):(m.data.title || m.text || (m.type==='platform-event' ? m.platform?.cmd : '') || '');
-    return mk('sy '+k+gcls(e.guard),`<div class="mi">${ico({lk:'ic-lk',en:'ic-in',in:'ic-sy'}[k],'sg')}${gic(e.guard)}<span class="nm">${esc(e.uname)}</span><span class="sv">${esc(names[m.type]||m.type)} ${esc(desc)}</span></div>`);
+    const names={'room-enter':'进入直播间','live-start':'开播','live-end':'下播','interaction-end':'互动结束','platform-event':'平台事件'};
+    const k=m.type==='room-enter'?'en':'in';
+    const desc=m.data.title || m.text || (m.type==='platform-event' ? m.platform?.cmd : '') || '';
+    return mk('sy '+k+gcls(e.guard),`<div class="mi">${ico({en:'ic-in',in:'ic-sy'}[k],'sg')}${gic(e.guard)}<span class="nm">${esc(e.uname)}</span><span class="sv">${esc(names[m.type]||m.type)} ${esc(desc)}</span></div>`);
   }
-  const BQ = [];
-let bOn = false;
-function banner(b){ BQ.push(b); if (BQ.length > 5) BQ.splice(0, BQ.length - 5); if (!bOn) nextB(); }
-function nextB(){
-  const b = BQ.shift();
-  if (!b) { bOn = false; return; }
-  bOn = true;
-  bnl.style.top = fw.offsetTop + 'px';
-  let pts = '';
-  if (!RM) for (let i = 0, c = b.t >= 4 ? 26 : 16; i < c; i++) {
-    const a = Math.random() * 6.283, d = rnd(80, 210);
-    pts += `<i class="pt" style="--x:${Math.cos(a) * d | 0}px;--y:${Math.sin(a) * d * .6 | 0}px;--r:${rnd(-220, 220) | 0}deg;animation-delay:${rnd(0, .18).toFixed(2)}s"></i>`;
+  function playEffect(effect, layer) {
+    const m = effect.message;
+    const guard = gNum(m.guardLevel);
+    const tier = effect.kind === 'guard' ? GT[guard] || 0 :
+      effect.kind === 'sc' ? (Number.isFinite(m.amount) ? tSC(m.amount) : 0) : tGift(m.amount, true);
+    const local = layer.dataset.scope === 'card';
+    const art = document.createElement('div');
+    art.className = ['cl-fx', effect.kind, effect.intensity, 'r' + tier].join(' ');
+    art.style.setProperty('--event-ms', effect.durationMs + 'ms');
+    art.setAttribute('aria-hidden', 'true');
+    // The feed already reserves its top fade for incoming scenery. Keep the cards and SC timer clear.
+    if (!local && effect.intensity === 'celebration' && fw.clientHeight > 48 &&
+        document.documentElement.dataset.dmjEventMotion === 'standard') {
+      art.style.setProperty('--legend-top', fw.offsetTop + 'px');
+      const legend = document.createElement('div');
+      legend.className = 'cl-legend';
+      const icon = effect.kind === 'guard' && guard ? 'k' + guard : 'j' + Math.max(1, tier);
+      legend.innerHTML = ico(icon);
+      const caption = document.createElement('span');
+      caption.textContent = effect.kind === 'guard' ? lb('achCn') + (guard ? ' · ' + GN[guard] : '') :
+        effect.kind === 'sc' ? lb('quest') : lb('drop');
+      legend.append(caption);
+      art.append(legend);
+      for (let i = 0; i < 6; i++) {
+        const spark = document.createElement('i');
+        spark.className = 'cl-spark';
+        spark.style.setProperty('--spark-x', -(18 + 9 * i) + 'px');
+        spark.style.setProperty('--spark-y', (i % 2 ? 1 : -1) * (6 + 3 * i) + 'px');
+        art.append(spark);
+      }
+    }
+    layer.append(art);
   }
-  const n = document.createElement('div');
-  n.className = `bn bn-${b.k} r${b.t}`;
-  n.innerHTML = `<div class="bn-ray"></div><div class="bn-c"><span class="bn-e">${ico(b.k === 'ach' ? 'k' + b.g : 'j' + b.t)}</span><div class="bn-t"><small>${lb(b.k)}</small><b>${esc(b.name)}</b><em>${esc(b.line)}<span class="bn-r">${RN[b.t]}</span></em></div></div>${pts}`;
-  bnl.appendChild(n);
-  if (b.t >= 4 && !RM) bump(hud, 'shake');
-  bannerTimer = setTimeout(() => { n.classList.add('out'); bannerTimer = setTimeout(() => { n.remove(); nextB(); }, 420); }, b.t >= 4 ? 5000 : 3800);
-}
   const need = l => 100 + 20 * l * l;
 function gain(x, quiet){
   if (!(x > 0)) return;
   S.xp += x;
   let up = false;
   while (S.xp >= need(S.lv)) { S.xp -= need(S.lv); S.lv++; up = true; }
-  if (up && !quiet) bump($('#sUp'), 'go');
+  if (up && C.exp && !quiet && !reduceMotion.matches && document.documentElement.dataset.dmjEventMotion === 'standard') bump($('#sUp'), 'go');
   drawXP();
 }
 function drawXP(){
@@ -717,7 +750,27 @@ const fmtN = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
   function setStatus(frame) {
     if(frame && !frame.replay && Number.isFinite(frame.serverTime)) offset=frame.serverTime-Date.now();
     const local = { no_token: '未配置令牌', connecting: '连接中', waiting_ready: '等待就绪', reconnecting: '正在重连', stopped: '已断开', error: '连接失败' }[frame?.transport];
-    $('#hostState').textContent = local || (!frame || frame.transport ? '待连接' : frame.online ? '上游在线' : '上游离线');
+    const badge = $('.hh-live');
+    const state = !frame || frame.transport || typeof frame.online !== 'boolean' ? 'waiting' : frame.online ? 'online' : 'offline';
+    badge.dataset.upstream = state;
+    $('#hostState').textContent = local || {waiting:'待连接', online:'上游在线', offline:'上游离线'}[state];
+    if (!frame || state !== 'online') setLive(null);
+  }
+  function setLive(live) {
+    const badge=$('.hh-live');
+    badge.dataset.live=live===null ? 'unknown' : live ? 'yes' : 'no';
+    badge.querySelector('[data-live-label]').textContent=live===null ? '' : live ? '直播中' : '已下播';
+  }
+  function showLikes() {
+    let count=0;
+    const time=Date.now();
+    for (const [key,like] of likes) {
+      if (like.end<=time) likes.delete(key);
+      else count+=like.count;
+    }
+    const indicator=$('#sLike');
+    indicator.hidden=likes.size===0;
+    indicator.firstElementChild.textContent=count>0 ? fmtN(count) : '';
   }
   function drop(li) {
     if (rows.get(li._key) === li) rows.delete(li._key);
@@ -734,26 +787,39 @@ const fmtN = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
   function remove(m) {
     const li=rows.get(m.key);
     if(li)drop(li);
+    if (likes.delete(m.key)) showLikes();
     removeBuff(m.key);
   }
   function renderCard(m, quiet) {
-    if (m.type==='gift') return rGift(m,quiet);
+    if (m.type==='gift') return rGift(m);
     if (m.type==='sc') return rSC(m,quiet);
-    if (m.type==='guard') return rGuard(m,quiet);
+    if (m.type==='guard') return rGuard(m);
     if (m.type==='chat'||m.type==='chat-mirror') return rDanmu(m);
     return rSys(m);
   }
   function upsert(m,previous) {
     if (!m.history && !m.replay && Number.isFinite(m.serverTime)) offset=m.serverTime-Date.now();
-    if (sections.isNotice(m)) return;
     if (m.type==='sc' && m.displayEndsAt && m.displayEndsAt<=Date.now()) {remove(m);return;}
+    if ((m.type==='like' && !C.like) || (m.type==='room-enter' && !C.enter)) return;
     const old=rows.get(m.key);
-    const quiet=Boolean(m.history||m.replay||previous||old);
+    const quiet=Boolean(m.quiet||m.history||m.replay||previous||old);
+    if ((!quiet || m.replay) && $('.hh-live').dataset.upstream==='online' && (m.type==='live-start' || m.type==='live-end')) setLive(m.type==='live-start');
+    if (!m.history && !previous && !old) {
+      if (m.name) S.users.add(m.name);
+      if (m.type==='chat'||m.type==='chat-mirror') S.apm.push(Number.isFinite(m.serverTime)?m.serverTime:now());
+      gain(1, quiet);
+    }
+    if (sections.isNotice(m)) return;
+    if (m.type==='like') {
+      const end=(m.receivedAt ?? Date.now())+10000;
+      if (!m.history && end>Date.now()) likes.set(m.key,{end,count:Number.isFinite(m.count)?Math.max(0,m.count):0});
+      showLikes(); return;
+    }
     const li=renderCard(m, quiet);
     sections.decorate(m, li);
     li._key=m.key;
     li._receivedAt=m.receivedAt ?? Date.now();
-    if (quiet||RM) li.classList.add('q');
+    if (quiet || m.comboUpdate || reduceMotion.matches) li.classList.add('q');
     if (old) {
       clearTimeout(old._t);
       old.replaceWith(li);
@@ -762,22 +828,18 @@ const fmtN = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
     }
     rows.set(m.key,li); arm(li);
     while(feed.children.length>C.max)drop(feed.firstElementChild);
-    if (!m.history && !previous && !old) {
-      if (m.name) S.users.add(m.name);
-      if (m.type==='chat'||m.type==='chat-mirror') S.apm.push(Number.isFinite(m.serverTime)?m.serverTime:now());
-      gain(1, quiet);
-    }
     tick();
   }
   function reset() {
     Array.from(rows.values()).forEach(drop);
     for(const key of BF.keys())removeBuff(key);
-    clearTimeout(bannerTimer); bOn=false;BQ.length=0;bnl.replaceChildren();
+    likes.clear(); $('#sUp').classList.remove('go');
     S.apm=[];S.users.clear();S.lv=1;S.xp=0;
     setStatus(null);drawXP();tick();
   }
   function tick() {
     const t=now();
+    showLikes();
     S.apm=S.apm.filter(ts=>ts>=t-60000);
     $('#sApm').textContent=S.apm.length;
     $('#sPly').textContent=fmtN(S.users.size);
@@ -797,6 +859,8 @@ function apply(){
   hud.classList.remove('t-cyber', 't-arcade', 't-tactical');
   hud.classList.add('t-' + C.theme);
   for (const k in TOG) hud.classList.toggle(TOG[k], !C[k]);
+  if (!C.exp) $('#sUp').classList.remove('go');
+  if (!C.like && likes.size) { likes.clear(); showLikes(); }
   hud.style.setProperty('--s', C.scale);
   hud.style.setProperty('--op', C.opacity);
   hud.style.setProperty('--opl', (C.opacity * .6).toFixed(3));
@@ -804,19 +868,19 @@ function apply(){
   // The checkerboard and green screen are preview aids. Use the landscape in scene mode.
   $('#stage').dataset.bg = OBS && (P.bg === 'clear' || P.bg === 'green') ? 'night' : P.bg;
   hud.querySelectorAll('[data-k]').forEach(n => { n.textContent = lb(n.dataset.k); });
+  window.MilkyEffects?.reconcile();
 
 }
 hud.addEventListener('error', ev => { const t = ev.target; if (t && t.tagName === 'IMG' && !t.classList.contains('emt')) t.remove(); }, true);
 if (window.ResizeObserver) { const hro = new ResizeObserver(() => hud.classList.toggle('narrow', hud.clientWidth < 390)); hro.observe(hud); }
   function panel(){
-  const stage = $('#stage');
   const sync = save;
   const radios = (name, get, set) => document.querySelectorAll(`input[name=${name}]`).forEach(r => {
     r.checked = String(get()) === r.value;
     r.addEventListener('change', () => { if (r.checked) { set(r.value); sync(); } });
   });
   radios('theme', () => C.theme, v => { C.theme = v; apply(); });
-  radios('bg', () => P.bg, v => { P.bg = v; stage.dataset.bg = v; });
+  radios('bg', () => P.bg, v => { P.bg = v; apply(); });
   radios('life', () => C.life, v => { C.life = +v; Array.from(feed.children).forEach(arm); });
   for (const k in TOG) {
     const c = $('#o-' + k);
@@ -857,9 +921,15 @@ function drawStars(){
   if (!OBS) panel();
   reset();
   sections=window.MilkyMessageSections.mount(fw, (m, quiet) => {
-    const card=renderCard(m, true);  // Fixed cards use their own entrance without a second banner.
-    if (quiet || RM) card.classList.add('q');
+    const card=renderCard(m, quiet);
+    if (quiet || m.quiet || m.comboUpdate || reduceMotion.matches) card.classList.add('q');
     return card;
+  });
+  window.MilkyEffects.mount({
+    surface: hud,
+    play: playEffect,
+    cardOnly: () => !OBS && (P.bg === 'clear' || P.bg === 'green'),
+    motion(mode) { if (mode !== 'standard') $('#sUp').classList.remove('go'); }
   });
   window.addEventListener('dmj-preferences', event => {
     load(event.detail); apply();

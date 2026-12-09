@@ -41,18 +41,32 @@
        ======================================================================== */
     const SFXEngine = (() => {
       let ctx = null;
+      let resuming = false;
+      const voices = new Map();
+      let currentKey = null;
+      function stop(key) {
+        if (key != null && key !== currentKey) return;
+        currentKey = null;
+        for (const [osc, gain] of voices) {
+          gain.disconnect();
+          osc.stop();
+        }
+        voices.clear();
+      }
       function ensureCtx() {
         if (!ctx) {
           const AC = window.AudioContext || window.webkitAudioContext;
           if (AC) ctx = new AC();
         }
-        if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+        if (ctx?.state === 'suspended' && !resuming) {
+          resuming = true;
+          ctx.resume().catch(() => {}).finally(() => { resuming = false; });
+        }
         return ctx;
       }
 
       function playTone(freq, startOffset, duration, type, volume, endFreq) {
-        const ac = ensureCtx();
-        if (!ac) return;
+        const ac = ctx;
         const t = ac.currentTime + startOffset;
         const osc = ac.createOscillator();
         const gain = ac.createGain();
@@ -64,14 +78,27 @@
         gain.gain.exponentialRampToValueAtTime(0.0008, t + duration);
         osc.connect(gain);
         gain.connect(ac.destination);
+        voices.set(osc, gain);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+          voices.delete(osc);
+        };
         osc.start(t);
         osc.stop(t + duration + 0.02);
       }
 
       return {
-        play(eventType) {
+        enable() { try { ensureCtx(); } catch (_) {} },
+        stop,
+        play(message) {
           if (!config.sound) return;
+          const eventType = message.type;
           try {
+            stop();
+            // Never enqueue tones that would sound much later when the browser unlocks audio.
+            if (ensureCtx()?.state !== 'running') return;
+            currentKey = message.key;
             const wave = config.theme === 'pixel' ? 'square' : 'triangle';
             if (eventType === 'gift') {
               playTone(740, 0, 0.12, 'sine', 0.05, 1180);
@@ -314,7 +341,8 @@
       return card;
     }
     function renderGift(evt) {
-      const isHigh = evt.totalPrice >= 50;
+      const data = evt.model.data || {};
+      const isHigh = evt.model.paidGift && evt.totalPrice >= 50;
       const card = document.createElement('div');
       card.className = `dm-card dm-gift-card ${isHigh ? 'is-high-value is-vip' : ''} px-3 py-2 flex items-center justify-between gap-2 shrink-0`;
       card.style.setProperty('--card-accent', isHigh ? '#FFB800' : '#FF2A85');
@@ -336,20 +364,24 @@
             <div class="dm-user-name font-black ${isHigh ? 'text-amber-300' : 'text-pink-300'} truncate hud-legible">${escapeHtml(evt.uname)}</div>
             <div class="text-[11.5px] text-slate-200 truncate hud-legible">
               投喂 <span class="font-black text-white">${escapeHtml(evt.giftName)}</span>
-              ${evt.totalPrice > 0 ? `<span class="text-[10px] text-amber-300/90 ml-1 font-mono">¥${money.format(evt.totalPrice)}</span>` : ''}
+              ${evt.totalPrice > 0 ? `<span class="text-[10px] text-amber-300/90 ml-1 font-mono">道具价值 ¥${money.format(evt.totalPrice)}</span>` : ''}
             </div>
           </div>
         </div>
-        <div class="gift-combo-val combo-pop text-base font-black italic ${isHigh ? 'text-amber-300' : 'text-cyan-300'} shrink-0 hud-legible" style="font-family: var(--dm-font-hud);">
-          ${evt.count == null ? '' : '×' + escapeHtml(evt.count)}${evt.model.data?.comboId ? '<span class="text-[9px] ml-1 tracking-wider opacity-90">COMBO</span>' : ''}
+        <div class="gift-combo-val text-base font-black italic ${isHigh ? 'text-amber-300' : 'text-cyan-300'} shrink-0 hud-legible" style="font-family: var(--dm-font-hud);">
+          <span class="gift-quantity">${evt.count == null ? '' : '×' + escapeHtml(evt.count)}</span>
         </div>
       `;
       if (evt.model.giftIcon) addGiftIcon(card, evt.model.giftIcon);
-      const data = evt.model.data || {};
       const summary = [];
-      if (data.blindGift?.status === true) summary.push('盲盒道具');
+      if (evt.model.blindGift) summary.push('盲盒道具');
       if (data.totalFreeCoin != null && String(data.totalFreeCoin) !== '0') summary.push('免费瓜子 ' + String(data.totalFreeCoin));
-      if (data.comboCount != null) summary.push('连击 ×' + String(data.comboCount));
+      if (data.comboCount != null || data.comboId) {
+        const combo = document.createElement('span');
+        combo.className = 'gift-combo-count';
+        combo.textContent = data.comboCount == null ? '连击' : '连击 ×' + String(data.comboCount);
+        card.querySelector('.gift-combo-val').append(combo);
+      }
       if (summary.length) {
         const detail = document.createElement('div');
         detail.className = 'text-[10px] text-slate-300';
@@ -386,10 +418,15 @@
           icon: `<svg class="w-6 h-6 text-sky-200" fill="currentColor" viewBox="0 0 24 24"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>`
         }
       };
-      const g = map[evt.guardLevel] || { ...map[3], title:'大航海', label:'大航海' };
+      const g = map[evt.guardLevel] || {
+        title: '大航海', label: '大航海', tagCls: 'text-slate-200', border: '#9bc2d5',
+        bg: 'linear-gradient(105deg, #243849, #3a5464, #1d2d3d)',
+        icon: '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7z"/></svg>'
+      };
 
       const card = document.createElement('div');
       card.className = 'dm-card dm-guard-card is-vip px-3.5 py-2.5 shrink-0';
+      card.dataset.guardLevel = String(evt.guardLevel ?? '');
       card.style.background = g.bg;
       card.style.borderColor = g.border;
       card.style.setProperty('--card-accent', g.border);
@@ -412,6 +449,10 @@
           </div>
         </div>
       `;
+      const glint = document.createElement('i');
+      glint.className = 'gemini-guard-glint';
+      glint.setAttribute('aria-hidden', 'true');
+      card.append(glint);
       return card;
     }
     function setTheme(theme) {
@@ -510,6 +551,8 @@
 
       if (patch.sound !== undefined) {
         config.sound = Boolean(patch.sound);
+        if (!config.sound) SFXEngine.stop();
+        else if (window.dmjSurface !== 'obs') SFXEngine.enable();
         const chk = document.getElementById('chk-sound');
         if (chk) chk.checked = config.sound;
         
@@ -572,6 +615,7 @@
       config.pure = enable;
       document.documentElement.classList.toggle('pure-mode', enable);
       document.documentElement.classList.toggle('interactive-pure', enable && interactive);
+      window.MilkyEffects?.reconcile();
       if (enable && interactive) {
         showToast('已进入纯净模式，鼠标移至右上角可返回工作台');
       }
@@ -587,6 +631,7 @@
       if (mode === 'checker') stage.classList.add('stage-bg-checker');
       if (mode === 'black') stage.classList.add('stage-bg-black');
       if (mode === 'chroma') stage.classList.add('stage-bg-chroma');
+      window.MilkyEffects?.reconcile();
 
       document.querySelectorAll('.stage-bg-btn').forEach(btn => {
         const active = btn.dataset.bg === mode;
@@ -643,8 +688,8 @@
           const step = motion.matches ? 0 : Math.min(elapsed, 100) * 0.06;
           lastPaint = now;
           t += 0.014 * step;
-          // Alternating ambient brightness wave to stress-test HUD text contrast
-          const brightnessWave = (Math.sin(t * 0.45) + 1) * 0.5; // 0 (dark) -> 1 (bright flare)
+          // The idle grid stays cool; warm highlights are reserved for live events.
+          const brightnessWave = (Math.sin(t * 0.45) + 1) * 0.28;
           const rBg = Math.round(12 + brightnessWave * 36);
           const gBg = Math.round(22 + brightnessWave * 54);
           const bBg = Math.round(44 + brightnessWave * 78);
@@ -680,17 +725,6 @@
             ctx.moveTo(0, y);
             ctx.lineTo(w, y);
             ctx.stroke();
-          }
-
-          // Bright tactical muzzle / explosion flash on left side periodically to verify legibility
-          const flareAlpha = Math.max(0, Math.sin(t * 0.9 - 1.2) - 0.55) * 0.7;
-          if (flareAlpha > 0) {
-            const fg = ctx.createRadialGradient(w * 0.22, h * 0.62, 10, w * 0.22, h * 0.62, w * 0.32);
-            fg.addColorStop(0, `rgba(255, 220, 140, ${flareAlpha})`);
-            fg.addColorStop(0.45, `rgba(255, 60, 120, ${flareAlpha * 0.45})`);
-            fg.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = fg;
-            ctx.fillRect(0, 0, w, h);
           }
 
           // Floating neon embers
@@ -737,6 +771,8 @@ const pinned = new Map();
 let sections;
 let applyingSettings = false;
 let tickerKey = null;
+let likeBurst = null;
+let lastTickerMotion = -Infinity;
 let hostClockOffset = 0;
 const money = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
 const labels = {
@@ -882,14 +918,32 @@ function eventNotice(m) {
   node.textContent = detail ? type + ' · ' + detail : type;
   return node;
 }
-function writeTicker(m) {
-  tickerKey = m.key;
+function writeTicker(m, previous) {
+  const quiet = Boolean(previous || m.quiet || m.replay || m.history);
+  const now = performance.now();
   const parts = [m.name, m.type === 'like' ? '点赞' : '进入直播间'];
   if (m.type === 'like' && m.count != null) parts.push('×' + m.count);
+  // Collapse a short live like burst without attributing the total to its last sender.
+  if (m.type === 'like' && !quiet && Number.isSafeInteger(m.count) && m.count > 0) {
+    if (likeBurst && now - likeBurst.start < 750 && Number.isSafeInteger(likeBurst.count + m.count)) {
+      likeBurst.count += m.count;
+      parts.splice(0, parts.length, '直播间点赞', '×' + likeBurst.count);
+    } else {
+      likeBurst = {start: now, count: m.count};
+    }
+  } else {
+    likeBurst = null;
+  }
+  tickerKey = m.key;
   DOM.enterContent.textContent = parts.filter(Boolean).join(' ');
-  DOM.enterContent.classList.remove('ticker-swap');
-  void DOM.enterContent.offsetWidth;
-  DOM.enterContent.classList.add('ticker-swap');
+  if (quiet || document.documentElement.dataset.dmjEventMotion === 'off') {
+    DOM.enterContent.classList.remove('ticker-swap');
+  } else if (now - lastTickerMotion > 750) {
+    lastTickerMotion = now;
+    DOM.enterContent.classList.remove('ticker-swap');
+    void DOM.enterContent.offsetWidth;
+    DOM.enterContent.classList.add('ticker-swap');
+  }
 }
 function setLive(value) {
   DOM.liveText.textContent = value == null ? '直播状态未知' : value ? 'LIVE' : '已下播';
@@ -913,6 +967,9 @@ function reset() {
   cards.clear(); pinned.clear(); DOM.stream.replaceChildren();
   DOM.scDeck.replaceChildren(); DOM.scDeck.classList.add('hidden');
   tickerKey = null;
+  likeBurst = null;
+  lastTickerMotion = -Infinity;
+  DOM.enterContent.classList.remove('ticker-swap');
   DOM.enterContent.textContent = '等待弹幕…';
   runtimeState.dpmTimestamps.length = 0; refreshDpmDisplay();
   setLive(null);
@@ -973,6 +1030,14 @@ function renderCard(m) {
   return eventNotice(m);
 }
 
+function applyCardMotion(card, m, quiet) {
+  if (quiet || m.quiet || m.history || m.replay || m.comboUpdate) card.classList.add('dmj-quiet');
+  if (m.comboUpdate && !m.history && !m.replay && !m.quiet) {
+    const count = m.data?.comboCount != null ? '.gift-combo-count' : '.gift-quantity';
+    card.querySelector(count)?.classList.add('gemini-combo-update');
+  }
+}
+
 function upsert(m, previous) {
   if (!m || !m.key) return;
   if (!m.history && !m.replay && Number.isFinite(m.serverTime)) hostClockOffset = m.serverTime - Date.now();
@@ -983,23 +1048,42 @@ function upsert(m, previous) {
     }
     refreshPins(); return;
   }
-  if (m.type === 'like' || m.type === 'room-enter') { writeTicker(m); return; }
+  if (m.type === 'like' || m.type === 'room-enter') { writeTicker(m, previous); return; }
   if (sections.isNotice(m)) return;
   if (m.type === 'sc' && m.displayEndsAt && m.displayEndsAt <= Date.now()) { remove(m); return; }
   const card = renderCard(m);
-  if (m.history || m.replay || previous) card.classList.add('dmj-quiet');
+  applyCardMotion(card, m, Boolean(previous));
   if (m.type === 'sc') {
     pinned.set(m.key, m);
     while (pinned.size > config.max) pinned.delete(pinned.keys().next().value);
     refreshPins();
   }
-  if ((m.type === 'chat' || m.type === 'chat-mirror') && !previous && !m.history) recordDpmEvent(m.serverTime);
+  if ((m.type === 'chat' || m.type === 'chat-mirror') && !previous && !m.history && !m.replay && !m.quiet) recordDpmEvent(m.serverTime);
   if (m.type === 'live-start' || m.type === 'live-end') setLive(m.type === 'live-start');
-  if (!previous && !m.history && !m.replay && window.dmjSurface !== 'obs' && ['gift','guard','sc'].includes(m.type)) {
-    SFXEngine.play(m.type);
-  }
   sections.decorate(m, card);
   writeCard(m, card);
+}
+
+function playTacticalEffect(effect, layer) {
+  const art = document.createElement('div');
+  art.className = 'gemini-reaction';
+  art.dataset.skin = config.theme;
+  art.dataset.align = config.align;
+  art.style.setProperty('--gemini-effect-time', effect.durationMs + 'ms');
+  const append = name => {
+    const piece = document.createElement('i');
+    piece.className = 'gemini-' + name;
+    art.append(piece);
+  };
+  if (effect.kind === 'guard') {
+    art.dataset.rank = String(effect.message.guardLevel ?? '');
+    for (const corner of ['nw', 'ne', 'sw', 'se']) append('corner ' + corner);
+    append('crest');
+  } else {
+    append(effect.kind === 'sc' ? 'grid-ray' : 'gift-ray');
+    append('edge-mark');
+  }
+  layer.append(art);
 }
 
 function boot() {
@@ -1012,10 +1096,17 @@ function boot() {
   reset();
   sections = window.MilkyMessageSections.mount(DOM.stream, (m, quiet) => {
     const card = renderCard(m);
-    if (quiet) card.classList.add('dmj-quiet');
+    applyCardMotion(card, m, quiet);
     return card;
   });
   window.MilkyDMJ.subscribe({reset, status, upsert, remove});
+  window.MilkyEffects.mount({
+    surface: DOM.widgetMount,
+    cardOnly: () => !obs && (config.pure || document.getElementById('game-sim-canvas').style.display === 'none'),
+    play: playTacticalEffect,
+    sound: message => { if (!obs) SFXEngine.play(message); },
+    stopSound: SFXEngine.stop
+  });
   setInterval(() => { refreshDpmDisplay(); refreshPins(); }, 1000);
   window.addEventListener('dmj-preferences', event => loadAppearance(event.detail));
 }

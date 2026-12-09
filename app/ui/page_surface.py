@@ -80,7 +80,7 @@ def _browser_value(value):
 def _runtime_script() -> str:
     assets = resource_dir() / "assets"
     return "\n".join((assets / name).read_text(encoding="utf-8")
-                     for name in ("dmj-page.js", "dmj-sections.js"))
+                     for name in ("dmj-page.js", "dmj-sections.js", "dmj-effects.js"))
 
 
 def register_preset_scheme() -> None:
@@ -151,7 +151,7 @@ class _Page(QWebEnginePage):
     pin_requested = Signal(str)
     clear_requested = Signal()
 
-    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *, stream_scene: bool):
+    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *, stream_scene: bool, event_motion: str):
         super().__init__(profile, parent)
         self.entry = entry
         self.setBackgroundColor(QColor(Qt.GlobalColor.transparent))
@@ -173,6 +173,7 @@ class _Page(QWebEnginePage):
         script.setSourceCode(
             "Object.defineProperty(window, 'dmjSurface', {value:" + json.dumps(surface) + "});"
             "Object.defineProperty(window, 'dmjStreamScene', {value:" + json.dumps(stream_scene) + "});"
+            "Object.defineProperty(window, 'dmjInitialEventMotion', {value:" + json.dumps(event_motion) + "});"
             "window.addEventListener('dmj-ready', () => console.debug('" + _READY + "'));"
             + _PREFS_SCRIPT.replace("__INITIAL__", "JSON.parse(" + json.dumps(json.dumps(preferences)) + ")")
             + "\n" + _runtime_script()
@@ -212,6 +213,7 @@ class PageSurface(QWidget):
         self.preferences = preferences
         self._role = role
         self._stream_scene = False
+        self._event_motion = "standard"
         self._split_translations = True
         self._loaded = False
         self._active = False
@@ -258,6 +260,18 @@ class PageSurface(QWidget):
             self._split_translations = enabled
             self.replay()
 
+    def set_event_motion(self, mode: str) -> None:
+        if self._event_motion != mode:
+            self._event_motion = mode
+            self._send_event_motion()
+
+    def _send_event_motion(self) -> None:
+        if self._loaded and self._active and self._page is not None:
+            self._page.runJavaScript(
+                "window.dispatchEvent(new CustomEvent('milky-event-motion', {detail:"
+                + json.dumps(self._event_motion) + "}));"
+            )
+
     def set_zoom(self, factor: float) -> None:
         self._zoom = max(0.25, min(5.0, factor))
         if self._page is not None:
@@ -294,7 +308,7 @@ class PageSurface(QWidget):
         url.setHost(_origin(preset))
         url.setPath("/" + preset.entry.relative_to(preset.root).as_posix())
         page = _Page(self._profile, url, self._role, self.preferences.get(preset.id), self._view,
-                     stream_scene=self._stream_scene)
+                     stream_scene=self._stream_scene, event_motion=self._event_motion)
         self._page = page
         # Qt deletes the previous page when it is parented to this view.
         self._view.setPage(page)
@@ -368,6 +382,7 @@ class PageSurface(QWidget):
         self._failed = not ok
         self._stack.setCurrentWidget(self._view if ok else self._note)
         if ok:
+            self._send_event_motion()
             preset_id = self._assets.preset.id
             self._apply_preferences(preset_id, self.preferences.get(preset_id))
             self.replay()
@@ -382,6 +397,7 @@ class PageSurface(QWidget):
         self._load_pending()
         if self._page is not None:
             self._page.setLifecycleState(QWebEnginePage.LifecycleState.Active)
+            self._send_event_motion()
             preset = self._assets.preset
             if preset is not None:
                 self._apply_preferences(preset.id, self.preferences.get(preset.id))
@@ -389,6 +405,8 @@ class PageSurface(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._active = False
+        if self._loaded and self._page is not None:
+            self._page.runJavaScript("window.dispatchEvent(new Event('milky-surface-hidden'));")
         self._buffer.clear()
         self._send_timer.stop()
         self._replay.stop()
@@ -421,7 +439,10 @@ class PageSurface(QWidget):
     def _dispatch(self, frames: list[dict], *, reset: bool) -> None:
         if self._page is None:
             return
-        script = "window.dispatchEvent(new CustomEvent('dmj-reset'));" if reset else ""
+        script = ""
+        if reset:
+            detail = json.dumps({"generation": self.scene.generation})
+            script = "window.dispatchEvent(new CustomEvent('dmj-reset', {detail:" + detail + "}));"
         payload = json.dumps(_browser_value([self._project_frame(frame) for frame in frames]),
                              ensure_ascii=True, separators=(",", ":"))
         script += ("for (const frame of JSON.parse(" + json.dumps(payload) + ")) {"

@@ -319,6 +319,7 @@ class BehaviorConfig:
 @dataclass
 class UIConfig:
     page_preset: str = "gemini"
+    page_event_modes: dict[str, str] = field(default_factory=dict)
     page_zoom: int = 100
     language: str = "zh"  # zh | ja
     first_run: bool = True
@@ -344,6 +345,11 @@ class AppConfig:
         if not isinstance(data, dict):
             return cfg
         _apply_dict(cfg, data)
+        modes = cfg.ui.page_event_modes
+        cfg.ui.page_event_modes = {
+            key: value for key, value in modes.items()
+            if isinstance(key, str) and value in ("standard", "light", "off")
+        } if isinstance(modes, dict) else {}
         cfg.appearance.bubble_style = normalize_bubble_style(cfg.appearance.bubble_style)
         cfg.appearance.stream_hide_mode = normalize_stream_hide_mode(
             cfg.appearance.stream_hide_mode

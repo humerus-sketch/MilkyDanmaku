@@ -89,7 +89,13 @@
     const isChat = m.type === 'chat' || m.type === 'chat-mirror';
     const isSc = m.type === 'sc';
     const row = element('article', isChat ? 'msg' : (isSc ? 'event event--sc' : 'event event--gift'));
-    if (animate && !m.history && !m.replay) row.classList.add('is-enter');
+    row.dataset.event = m.type;
+    if (m.type === 'guard') row.dataset.rank = guardStyles[m.guardLevel] || 'unknown';
+    if (animate && !m.history && !m.replay && !m.quiet && !m.comboUpdate &&
+        document.documentElement.dataset.dmjEventMotion !== 'off' && config.effects) {
+      row.classList.add('is-enter');
+      if (m.type === 'gift') row.classList.add('gift-arrival');
+    }
     if (isSc) {
       const price = element('div', 'sc__price');
       price.append(element('small', '', 'SC'));
@@ -100,6 +106,15 @@
       const image = m.type === 'gift' ? picture(m.giftIcon, 'dmj-gift-icon', '') : null;
       if (image) icon.append(image);
       else if (m.type === 'gift') icon.innerHTML = GIFT_ICON;
+      else if (m.type === 'guard') {
+        const insignia = element('span', 'reinforcement-mark');
+        insignia.setAttribute('aria-hidden', 'true');
+        const chevrons = ({ captain: 1, admiral: 2, governor: 3 })[row.dataset.rank] || 0;
+        if (chevrons) {
+          for (let i = 0; i < chevrons; i++) insignia.append(element('i'));
+        } else insignia.textContent = '◇';
+        icon.append(insignia);
+      }
       else icon.append(element('small', '', isChat ? 'DM' : (labels[m.type] || '').slice(0, 2)));
       row.append(icon);
     }
@@ -107,6 +122,14 @@
     if (!isChat) body.append(element('div', 'event__kicker', labels[m.type] || m.type));
     body.append(metadata(m));
     const line = element('p', isChat ? 'msg__text' : 'event__line', eventText(m));
+    if (m.type === 'gift' && m.blindGift) line.append(document.createTextNode(' · 盲盒'));
+    const combo = m.type === 'gift' ? String(m.data.comboCount ?? '') : '';
+    if (/^[1-9]\d*$/.test(combo)) {
+      const meter = element('span', 'combo-meter', '连击 ' + combo);
+      // The ticks saturate at six. The label always preserves the exact decimal count.
+      meter.style.setProperty('--ticks', combo.length > 1 ? 6 : Math.min(6, Number(combo)));
+      line.append(meter);
+    }
     appendIf(line, picture(m.emojiImgUrl, 'dmj-emote', '表情'));
     body.append(line);
     const translation = m.displayTranslation;
@@ -136,7 +159,8 @@
     if (m.type === 'sc' && m.displayEndsAt && m.displayEndsAt <= Date.now()) { remove(m); return; }
     captureScroll();
     const existing = records.get(m.key);
-    const node = sections.isNotice(m) ? null : card(m, !existing && !previous);
+    const activity = m.type === 'like' || m.type === 'room-enter';
+    const node = sections.isNotice(m) || activity ? null : card(m, !existing && !previous);
     if (node) {
       sections.decorate(m, node);
       if (existing?.node) existing.node.replaceWith(node);
@@ -203,7 +227,14 @@
     $('#msgCount').textContent = $('#listSize').textContent = items.length.toLocaleString();
     const last = items[items.length - 1];
     const lastLabel = last ? (labels[last.type] || last.type) : '等待直播间事件';
-    $('#ticker').textContent = $('#lastEvent').textContent = lastLabel;
+    $('#lastEvent').textContent = lastLabel;
+    const entries = items.filter(m => m.type === 'room-enter').length;
+    const activity = [];
+    if (items.some(m => m.type === 'like')) {
+      activity.push($('#likeCount').textContent === '0' ? '收到点赞' : '列表内点赞 ' + $('#likeCount').textContent);
+    }
+    if (entries) activity.push('进场 ' + entries);
+    $('#ticker').textContent = [lastLabel, ...activity].join(' · ');
     const mix = $('#mix');
     mix.replaceChildren();
     for (const [label, count] of [['弹幕', chats], ['支援', support.length], ['其他事件', items.length - chats - support.length]]) {
@@ -277,6 +308,8 @@
     document.documentElement.dataset.theme = config.theme;
     document.body.classList.toggle('no-scene', !config.showScene);
     document.body.classList.toggle('fx-off', !config.effects);
+    window.MilkyEffects?.setPresetMotion(config.effects);
+    window.MilkyEffects?.reconcile();
     document.body.classList.toggle('hide-mission', !config.showMission);
     document.body.classList.toggle('hide-squad', !config.showSquad);
     $$('[data-toggle]').forEach(button => button.setAttribute('aria-pressed', String(config[button.dataset.toggle])));
@@ -426,9 +459,27 @@
   function subscribe() {
     if (!window.MilkyDMJ) return;
     setSurface();
+    window.MilkyEffects?.mount({
+      surface: $('#scene'),
+      cardOnly: () => !isObs && !config.showScene,
+      play(effect, layer) {
+        const signal = element('div', 'tactical-signal');
+        signal.dataset.kind = effect.kind;
+        signal.dataset.intensity = effect.intensity;
+        signal.style.setProperty('--signal-time', effect.durationMs + 'ms');
+        layer.append(signal);
+      }
+    });
+    window.MilkyEffects?.setPresetMotion(config.effects);
     sections = window.MilkyMessageSections.mount(feed, (m, quiet) => card(m, !quiet));
     window.MilkyDMJ.subscribe({ reset, status: showStatus, upsert, remove });
   }
+  function finishEntry(event) {
+    if (['event-in', 'msg-in'].includes(event.animationName)) event.target.classList.remove('is-enter');
+    if (['event-sheen', 'tactical-glint'].includes(event.animationName)) event.target.classList.remove('gift-arrival');
+  }
+  document.addEventListener('animationend', finishEntry);
+  document.addEventListener('animationcancel', finishEntry);
   readConfig(); applyConfig(); setSurface(); fitStage(); reset();
   if (window.MilkyDMJ) subscribe();
   else window.addEventListener('DOMContentLoaded', subscribe, { once:true });
