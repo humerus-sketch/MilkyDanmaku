@@ -80,7 +80,7 @@ class _VoiceClip(QObject):
             return
 
         # Only trusted, fixed arguments enter the native command line. The child
-        # uses the voice and dictionary beside its DLL. A short relative WAV name
+        # finds the voice and dictionary in its private working folder. A relative WAV name
         # also works with non-ASCII Windows account names.
         env = QProcessEnvironment.systemEnvironment()
         root = resource_dir()

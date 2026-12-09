@@ -48,13 +48,11 @@ def synthesis_workspace(voice: Path):
             raise OSError("No writable temporary path usable by Open JTalk")
 
         working = Path(folder)
-        source = _native_path(voice)
-        if source is None:
-            # A junction accepts a Unicode target without requiring symlink privileges.
-            # The native code sees only the ASCII leaf names inside the private folder.
-            for name in ("bin", "dic_utf_8", "voice"):
-                link = working / name
-                _winapi.CreateJunction(str(voice / name), str(link))
-                stack.callback(link.rmdir)
-            source = working
-        yield working, source / "bin" / "jsay.exe"
+        # v0.0.63 resolves the directory of a DLL path with a trailing separator.
+        # Its next "parent" lookup therefore searches bin twice. Give every jsay
+        # process the pinned dictionary and model in the first place it looks.
+        for name in ("bin", "dic_utf_8", "voice"):
+            link = working / name
+            _winapi.CreateJunction(str(voice / name), str(link))
+            stack.callback(link.rmdir)
+        yield working, working / "bin" / "jsay.exe"
