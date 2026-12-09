@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "id": "gemini",
   "name": "Gemini · 游戏战术 HUD",
+  "names": {"ja": "Gemini · ゲーム戦術 HUD"},
   "entry": "index.html"
 }

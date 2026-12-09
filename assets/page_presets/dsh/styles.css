@@ -409,7 +409,7 @@ body.preview-checker .transparency-grid { display: block; }
   text-shadow: 0 0 28px rgba(190, 235, 245, .12);
 }
 
-.brand-copy h1 span {
+.brand-copy h1 span:last-child {
   flex: 0 0 auto;
   color: #91a8b1;
   font-size: 11px;
@@ -2190,7 +2190,7 @@ body.preview-checker .transparency-grid { display: block; }
   letter-spacing: .06em;
 }
 
-.control-group h3 > span {
+.control-group h3 > span:first-child {
   display: grid;
   place-items: center;
   width: 21px;

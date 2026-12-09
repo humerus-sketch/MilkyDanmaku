@@ -21,6 +21,20 @@ PRESETS = {
 }
 
 
+# Known UI labels, independent of the translations supplied in the event stream.
+# GPT exposes connection status through the signal's accessible label in both windows.
+UI_LABELS = {
+    "gemini": ("#hud-conn-label", "上游在线", "上流オンライン",
+               "B站游戏主播专属弹幕姬 | BiliBili Gaming HUD Overlay",
+               "bilibili ゲーム配信用コメント HUD | BiliBili Gaming HUD Overlay"),
+    "dsh": ("#linkText", "上游在线", "上流接続中",
+            "NIGHTFALL // 弹幕战术终端", "NIGHTFALL // 戦術コメント端末"),
+    "claude": ("#hostState", "上游在线", "上流オンライン", "游戏风弹幕姬", "ゲーム風コメント HUD"),
+    "gpt": ("#chatSignal", "B 站上游在线", "Bilibili 上流接続中",
+            "NEXT PLAY · 游戏弹幕姬", "NEXT PLAY · ゲーム配信コメント"),
+}
+
+
 # Inspect the original artwork before the check injects its first chat.
 SCENES = {
     "gemini": "#game-sim-canvas",
@@ -57,12 +71,16 @@ async def check_idle_scene(page, preset: str, *, plain_background: bool) -> None
     print(f"{preset}/obs: {expected} before chat", flush=True)
 
 
-async def check_page(page, preset: str, role: str, nonce: str) -> None:
+async def check_page(page, preset: str, role: str, nonce: str, ui_language: str) -> None:
     row_selector, subtitle_selector = PRESETS[preset]
-    text = f"DMJ chat {preset} {nonce}"
-    translations = {"ja": f"日本語 {nonce}", "zh": f"中文 {nonce}"}
-    language = "ja" if role == "overlay" else "zh"
-    subtitle = translations[language]
+    status_selector, zh_status, ja_status, zh_title, ja_title = UI_LABELS[preset]
+    expected_status, expected_title = (ja_status, ja_title) if ui_language == "ja" else (zh_status, zh_title)
+    # Use real UI vocabulary as message content. An indiscriminate UI text replacement
+    # would corrupt these strings in Japanese mode, including the OBS Chinese subtitle.
+    text = "进入直播间"
+    translations = {"ja": "ライブ配信を開始します", "zh": "等待连接"}
+    subtitle_language = "ja" if role == "overlay" else "zh"
+    subtitle = translations[subtitle_language]
     header = {"version": 1, "instanceId": nonce, "serverTime": int(time.time() * 1000)}
     ready = {**header, "type": "ready", "online": True}
     # Model the frames that PageSurface sends to this browser after subtitle selection.
@@ -81,8 +99,16 @@ async def check_page(page, preset: str, role: str, nonce: str) -> None:
         const box = row?.getBoundingClientRect();
         const visible = !!box && box.width > 0 && box.height > 0
             && getComputedStyle(row).visibility === 'visible';
+        const status = document.querySelector({json.dumps(status_selector)});
+        const textNodes = row && document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        let original = false;
+        while (textNodes && textNodes.nextNode()) {{
+            if (textNodes.currentNode.nodeValue === {json.dumps(text)}) original = true;
+        }}
         return {{
-            url: location.href, role: window.dmjSurface || '', rows: matches.length, visible,
+            url: location.href, role: window.dmjSurface || '', rows: matches.length, visible, original,
+            hostLanguage: window.MilkyLocale?.language, htmlLanguage: document.documentElement.lang,
+            title: document.title, status: status?.getAttribute('aria-label') || status?.textContent,
             bridge: typeof window.MilkyDMJ?.subscribe === 'function',
             subtitles: subtitles.map(node => node.innerText.trim())
         }};
@@ -97,12 +123,16 @@ async def check_page(page, preset: str, role: str, nonce: str) -> None:
         if page.last_error:
             raise RuntimeError(f"{preset}/{role}: page JavaScript error: {page.last_error}")
         if (state["url"] == expected_url and state["role"] == role and state["bridge"]
-                and state["rows"] == 1 and state["visible"] and state["subtitles"] == [subtitle]):
-            print(f"{preset}/{role}: visible chat and {language} subtitle", flush=True)
+                and state.get("hostLanguage") == ui_language
+                and state["htmlLanguage"] == ("ja" if ui_language == "ja" else "zh-CN")
+                and state["title"] == expected_title and state["status"] == expected_status
+                and state["rows"] == 1 and state["visible"] and state["original"]
+                and state["subtitles"] == [subtitle]):
+            print(f"{preset}/{role}: {ui_language} UI, original chat and {subtitle_language} subtitle", flush=True)
             return
         if asyncio.get_running_loop().time() >= deadline:
-            raise RuntimeError(f"{preset}/{role}: expected one visible chat with {language} "
-                               f"subtitle at {expected_url}, got {state}")
+            raise RuntimeError(f"{preset}/{role}: expected {ui_language} UI, original chat and "
+                               f"{subtitle_language} subtitle at {expected_url}, got {state}")
         await asyncio.sleep(0.15)
 
 
@@ -215,20 +245,24 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
 
 async def check_windows(executable: Path, *, landscape: bool, plain_background: bool) -> None:
     for preset in PRESETS:
-        print(f"Opening packaged {preset} windows", flush=True)
-        try:
-            async with asyncio.timeout(60), PackagedWindows(
-                executable, preset, landscape=landscape, plain_background=plain_background
-            ) as windows:
-                pages = await windows.pages()
-                await check_idle_scene(pages["obs"], preset, plain_background=plain_background)
-                nonce = uuid4().hex[:12]
-                async with asyncio.TaskGroup() as group:
-                    for role in ("overlay", "obs"):
-                        group.create_task(check_page(pages[role], preset, role, nonce))
-                await check_paid_effects(pages["obs"], plain_background=plain_background)
-        except TimeoutError as error:
-            raise RuntimeError(f"Timed out checking packaged {preset} windows") from error
+        for ui_language in ("zh", "ja"):
+            print(f"Opening packaged {preset} windows with {ui_language} UI", flush=True)
+            try:
+                async with asyncio.timeout(60), PackagedWindows(
+                    executable, preset, language=ui_language, landscape=landscape,
+                    plain_background=plain_background,
+                ) as windows:
+                    pages = await windows.pages()
+                    if ui_language == "zh":
+                        await check_idle_scene(pages["obs"], preset, plain_background=plain_background)
+                    nonce = uuid4().hex[:12]
+                    async with asyncio.TaskGroup() as group:
+                        for role in ("overlay", "obs"):
+                            group.create_task(check_page(pages[role], preset, role, nonce, ui_language))
+                    if ui_language == "zh":
+                        await check_paid_effects(pages["obs"], plain_background=plain_background)
+            except TimeoutError as error:
+                raise RuntimeError(f"Timed out checking packaged {preset} windows with {ui_language} UI") from error
 
 
 if __name__ == "__main__":

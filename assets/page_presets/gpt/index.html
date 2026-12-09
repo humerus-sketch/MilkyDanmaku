@@ -3,8 +3,8 @@
   
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0e11">
-  <meta name="description" content="NEXT PLAY，为游戏主播打造的弹幕工作台。定制电竞主题、预览弹幕效果，打造属于你的直播主场。">
-  <title>NEXT PLAY · 游戏弹幕姬</title>
+  <meta name="description" content="NEXT PLAY，为游戏主播打造的弹幕工作台。定制电竞主题、预览弹幕效果，打造属于你的直播主场。" data-i18n-ja-content="NEXT PLAY はゲーム配信者向けのコメントスタジオです。テーマを選び、配信用画面でコメントの見え方を確認できます。">
+  <title data-i18n-ja="NEXT PLAY · ゲーム配信コメント">NEXT PLAY · 游戏弹幕姬</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="./app.js" defer=""></script>
 </head>
@@ -33,79 +33,79 @@
     <symbol id="i-bili" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="3"></rect><path d="m7 2 3 4m7-4-3 4M7 11v3m10-3v3m-7 3 2-1 2 1"></path></symbol>
   </defs></svg>
 
-  <aside class="rail" aria-label="主导航">
-    <a href="#pageTitle" class="brand-mark" aria-label="NEXT PLAY 首页"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 30V10h7l12 14V10h7v20h-7L14 16v14Z" fill="currentColor"></path><path d="m27 3 8 0-3 3h-8Z" fill="currentColor"></path></svg></a>
+  <aside class="rail" aria-label="主导航" data-i18n-ja-aria-label="メインナビゲーション">
+    <a href="#pageTitle" class="brand-mark" aria-label="NEXT PLAY 首页" data-i18n-ja-aria-label="NEXT PLAY ホーム"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M7 30V10h7l12 14V10h7v20h-7L14 16v14Z" fill="currentColor"></path><path d="m27 3 8 0-3 3h-8Z" fill="currentColor"></path></svg></a>
     <div class="rail-divider"></div>
     <nav class="rail-nav">
-      <button class="rail-item active" id="navStudio" aria-label="直播工作台" aria-current="page"><svg class="icon"><use href="#i-grid"></use></svg><span>工作台</span></button>
-      <button class="rail-item" id="navThemes" aria-label="调整弹幕主题"><svg class="icon"><use href="#i-layers"></use></svg><span>主题</span></button>
+      <button class="rail-item active" id="navStudio" aria-label="直播工作台" data-i18n-ja-aria-label="配信スタジオ" aria-current="page"><svg class="icon"><use href="#i-grid"></use></svg><span data-i18n-ja="スタジオ">工作台</span></button>
+      <button class="rail-item" id="navThemes" aria-label="调整弹幕主题" data-i18n-ja-aria-label="コメントテーマを変更"><svg class="icon"><use href="#i-layers"></use></svg><span data-i18n-ja="テーマ">主题</span></button>
     </nav>
-    <div class="rail-bottom"><button class="rail-item" id="navHelp" aria-label="查看使用指南"><svg class="icon"><use href="#i-help"></use></svg><span>帮助</span></button><span class="rail-version">V 1.0</span></div>
+    <div class="rail-bottom"><button class="rail-item" id="navHelp" aria-label="查看使用指南" data-i18n-ja-aria-label="使い方を開く"><svg class="icon"><use href="#i-help"></use></svg><span data-i18n-ja="ヘルプ">帮助</span></button><span class="rail-version">V 1.0</span></div>
   </aside>
 
   <div class="app-shell">
     <header class="topbar">
-      <div class="wordmark">NEXT<span>PLAY</span><small>弹幕姬</small></div>
-      <div class="topbar-right"><span class="topbar-tag">BUILT FOR GAMERS</span><span class="topbar-separator"></span><button class="help-button" id="helpButton"><svg class="icon"><use href="#i-help"></use></svg><span>使用指南</span></button><div class="profile-avatar" title="NEXT PLAY">P</div></div>
+      <div class="wordmark">NEXT<span>PLAY</span><small data-i18n-ja="コメントビューア">弹幕姬</small></div>
+      <div class="topbar-right"><span class="topbar-tag">BUILT FOR GAMERS</span><span class="topbar-separator"></span><button class="help-button" id="helpButton"><svg class="icon"><use href="#i-help"></use></svg><span data-i18n-ja="使い方">使用指南</span></button><div class="profile-avatar" title="NEXT PLAY">P</div></div>
     </header>
 
     <main>
       <section class="page-heading" aria-labelledby="pageTitle">
-        <div><div class="eyebrow">YOUR STREAM. YOUR RULES.</div><h1 id="pageTitle">直播工作台<span class="title-slash">/</span><span class="title-en">STUDIO</span></h1><p>让每一次互动，都成为你的高光时刻。</p></div>
-        <button class="connection-status" id="connectionInfo"><span class="status-dot"></span><div><strong>DMJ</strong><span>等待连接</span></div><svg class="icon"><use href="#i-info"></use></svg></button>
+        <div><div class="eyebrow">YOUR STREAM. YOUR RULES.</div><h1 id="pageTitle"><span data-i18n-ja="配信スタジオ">直播工作台</span><span class="title-slash">/</span><span class="title-en">STUDIO</span></h1><p data-i18n-ja="みんなの反応が、配信の見せ場になる。">让每一次互动，都成为你的高光时刻。</p></div>
+        <button class="connection-status" id="connectionInfo"><span class="status-dot"></span><div><strong>DMJ</strong><span><span data-i18n-ja="接続待ち">等待连接</span></span></div><svg class="icon"><use href="#i-info"></use></svg></button>
       </section>
 
       <div class="workspace-grid">
         <div class="stage-column">
-          <section class="preview-panel" aria-label="游戏弹幕实时样式预览">
-            <div class="panel-header"><div class="panel-title"><svg class="icon"><use href="#i-monitor"></use></svg><h2>画面预览</h2><span class="small-label">LIVE PREVIEW</span></div><div class="preview-actions"><button id="previewToggle" class="subtle-button" aria-pressed="false"><svg class="icon"><use href="#i-layers"></use></svg><span id="previewModeText">游戏画面</span></button><span class="thin-divider"></span><button id="fullscreenButton" class="icon-button" aria-label="全屏预览" aria-pressed="false"><svg class="icon"><use href="#i-expand"></use></svg></button></div></div>
+          <section class="preview-panel" aria-label="游戏弹幕实时样式预览" data-i18n-ja-aria-label="ゲーム配信コメントのリアルタイムプレビュー">
+            <div class="panel-header"><div class="panel-title"><svg class="icon"><use href="#i-monitor"></use></svg><h2 data-i18n-ja="画面プレビュー">画面预览</h2><span class="small-label">LIVE PREVIEW</span></div><div class="preview-actions"><button id="previewToggle" class="subtle-button" aria-pressed="false"><svg class="icon"><use href="#i-layers"></use></svg><span id="previewModeText"><span data-i18n-ja="ゲーム画面">游戏画面</span></span></button><span class="thin-divider"></span><button id="fullscreenButton" class="icon-button" aria-label="全屏预览" aria-pressed="false"><svg class="icon"><use href="#i-expand"></use></svg></button></div></div>
 
             <div class="preview-stage" id="previewStage">
               <div id="gameBackdrop">
-                <img class="game-art" src="./game-scene.webp" alt="原创科幻游戏场景：兜帽探索者站在迷雾中的未来工业基地" fetchpriority="high">
+                <img class="game-art" src="./game-scene.webp" alt="原创科幻游戏场景：兜帽探索者站在迷雾中的未来工业基地" data-i18n-ja-alt="オリジナルの SF ゲーム背景。霧に包まれた未来の工業基地に、フードをかぶった探検者が立つ。" fetchpriority="high">
                 <div class="stage-vignette"></div><div class="stage-grid"></div>
               </div>
-              <div class="scene-top"><div class="scene-brand"><span class="scene-cross">+</span> SECTOR <strong>07</strong><span class="scene-line"></span></div><span class="scene-demo">原创场景 · 演示画面</span></div>
-              <div class="game-story"><span class="mission-label"><i></i> EXPLORE THE UNKNOWN</span><h2>下一场，<br><span>由你主宰。</span></h2><p>好游戏，值得一起看。</p><div class="game-coordinates"><span>NEO FRONTIER</span><span>23° 07′ N</span></div></div>
+              <div class="scene-top"><div class="scene-brand"><span class="scene-cross">+</span> SECTOR <strong>07</strong><span class="scene-line"></span></div><span class="scene-demo" data-i18n-ja="オリジナル背景・デモ画面">原创场景 · 演示画面</span></div>
+              <div class="game-story"><span class="mission-label"><i></i> EXPLORE THE UNKNOWN</span><h2><span data-i18n-ja="次のステージは、">下一场，</span><br><span data-i18n-ja="君が主役。">由你主宰。</span></h2><p data-i18n-ja="いいゲームは、一緒に観よう。">好游戏，值得一起看。</p><div class="game-coordinates"><span>NEO FRONTIER</span><span>23° 07′ N</span></div></div>
               <div class="scene-bottom"><span class="scene-key">N</span><div class="scene-health"><div></div><span>EXPLORER <b>LV. 27</b></span></div><span class="scene-signal"><i></i><i></i><i></i><i></i></span></div>
-              <div class="chat-overlay" id="chatOverlay" aria-label="弹幕叠加层">
-                <div class="chat-header"><div class="chat-header-title"><span class="chat-live-dot" id="chatSignal" role="img" aria-label="等待连接" title="等待连接"></span><strong>弹幕小队</strong><span>CHAT SQUAD</span></div><span class="chat-header-symbol">//</span></div>
-                <div class="chat-messages" id="chatMessages" role="log" aria-live="off" aria-label="直播间实时互动"></div>
-                <div id="emptyChat" class="empty-chat"><svg class="icon"><use href="#i-chat"></use></svg><p>弹幕小队，等待集结</p><span>等待直播间互动</span></div>
+              <div class="chat-overlay" id="chatOverlay" aria-label="弹幕叠加层" data-i18n-ja-aria-label="コメントオーバーレイ">
+                <div class="chat-header"><div class="chat-header-title"><span class="chat-live-dot" id="chatSignal" role="img" aria-label="等待连接" title="等待连接"></span><strong data-i18n-ja="コメント部隊">弹幕小队</strong><span>CHAT SQUAD</span></div><span class="chat-header-symbol">//</span></div>
+                <div class="chat-messages" id="chatMessages" role="log" aria-live="off" aria-label="直播间实时互动" data-i18n-ja-aria-label="配信へのリアルタイムの反応"></div>
+                <div id="emptyChat" class="empty-chat"><svg class="icon"><use href="#i-chat"></use></svg><p data-i18n-ja="コメント部隊、集合待ち">弹幕小队，等待集结</p><span data-i18n-ja="配信への反応を待機中">等待直播间互动</span></div>
                 <div class="chat-footer"><span id="activitySummary"></span><span id="themeTag">NEON ARENA</span></div>
               </div>
-              <span class="stage-resolution">1920 × 1080 <span>预览比例</span></span>
+              <span class="stage-resolution">1920 × 1080 <span data-i18n-ja="プレビュー比率">预览比例</span></span>
             </div>
 
           </section>
 
-          <section class="test-panel" aria-label="最近 40 条互动的分类计数"><div class="test-panel-top"><div class="panel-title"><svg class="icon"><use href="#i-bolt"></use></svg><h2>最近互动</h2></div></div><div class="event-buttons"><div class="event-button"><svg class="icon"><use href="#i-chat"></use></svg>普通弹幕 <b id="count-chat">0</b></div><div class="event-button"><svg class="icon"><use href="#i-gift"></use></svg>赠送礼物 <b id="count-gift">0</b></div><div class="event-button"><svg class="icon"><use href="#i-bolt"></use></svg>醒目留言 <b id="count-sc">0</b></div><div class="event-button"><svg class="icon"><use href="#i-crown"></use></svg>大航海 <b id="count-guard">0</b></div></div></section>
-          <footer class="workspace-footer"><span><svg class="icon"><use href="#i-game"></use></svg>为热爱游戏的你而造</span><span>NEXT PLAY <i>×</i> YOUR NEXT HIGHLIGHT</span></footer>
+          <section class="test-panel" aria-label="最近 40 条互动的分类计数" data-i18n-ja-aria-label="直近 40 件の反応の内訳"><div class="test-panel-top"><div class="panel-title"><svg class="icon"><use href="#i-bolt"></use></svg><h2 data-i18n-ja="最近の反応">最近互动</h2></div></div><div class="event-buttons"><div class="event-button"><svg class="icon"><use href="#i-chat"></use></svg><span data-i18n-ja="通常コメント">普通弹幕</span> <b id="count-chat">0</b></div><div class="event-button"><svg class="icon"><use href="#i-gift"></use></svg><span data-i18n-ja="ギフト">赠送礼物</span> <b id="count-gift">0</b></div><div class="event-button"><svg class="icon"><use href="#i-bolt"></use></svg><span data-i18n-ja="スーパーチャット">醒目留言</span> <b id="count-sc">0</b></div><div class="event-button"><svg class="icon"><use href="#i-crown"></use></svg><span data-i18n-ja="大航海">大航海</span> <b id="count-guard">0</b></div></div></section>
+          <footer class="workspace-footer"><span><svg class="icon"><use href="#i-game"></use></svg><span data-i18n-ja="ゲームを愛するあなたへ">为热爱游戏的你而造</span></span><span>NEXT PLAY <i>×</i> YOUR NEXT HIGHLIGHT</span></footer>
         </div>
 
-        <aside class="settings-panel" id="appearanceSettings" aria-label="弹幕样式设置" tabindex="-1">
-          <div class="settings-heading"><div class="panel-title"><svg class="icon"><use href="#i-sliders"></use></svg><h2>个性化设置</h2></div><button class="icon-button" id="resetSettings" aria-label="恢复默认设置" title="恢复默认设置"><svg class="icon"><use href="#i-reset"></use></svg></button></div>
+        <aside class="settings-panel" id="appearanceSettings" aria-label="弹幕样式设置" data-i18n-ja-aria-label="コメントのスタイル設定" tabindex="-1">
+          <div class="settings-heading"><div class="panel-title"><svg class="icon"><use href="#i-sliders"></use></svg><h2 data-i18n-ja="カスタマイズ">个性化设置</h2></div><button class="icon-button" id="resetSettings" aria-label="恢复默认设置" data-i18n-ja-aria-label="初期設定に戻す" title="恢复默认设置" data-i18n-ja-title="初期設定に戻す"><svg class="icon"><use href="#i-reset"></use></svg></button></div>
           <div class="settings-content">
-            <section class="settings-section theme-section"><div class="section-label"><h3>选择你的风格</h3><span>THEME</span></div>
+            <section class="settings-section theme-section"><div class="section-label"><h3 data-i18n-ja="スタイルを選択">选择你的风格</h3><span>THEME</span></div>
               <div class="theme-grid">
-                <button class="theme-card active is-active" data-theme="acid" aria-pressed="true"><span class="theme-thumbnail acid-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>霓虹竞技</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
-                <button class="theme-card" data-theme="ice" aria-pressed="false"><span class="theme-thumbnail ice-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>极夜战术</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
-                <button class="theme-card" data-theme="violet" aria-pressed="false"><span class="theme-thumbnail violet-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong>像素派对</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+                <button class="theme-card active is-active" data-theme="acid" aria-pressed="true"><span class="theme-thumbnail acid-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong data-i18n-ja="ネオンアリーナ">霓虹竞技</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+                <button class="theme-card" data-theme="ice" aria-pressed="false"><span class="theme-thumbnail ice-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong data-i18n-ja="極夜タクティクス">极夜战术</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
+                <button class="theme-card" data-theme="violet" aria-pressed="false"><span class="theme-thumbnail violet-thumbnail"><i class="mini-avatar"></i><i class="mini-line"></i><i class="mini-bubble"></i><i class="mini-line line-two"></i><span class="theme-check"><svg class="icon"><use href="#i-check"></use></svg></span></span><strong data-i18n-ja="ピクセルパーティー">像素派对</strong><span class="theme-color-row"><i></i><i></i><i></i></span></button>
               </div>
-              <p class="selected-theme"><span></span>已应用 <b id="currentThemeLabel">霓虹竞技</b><svg class="icon"><use href="#i-check"></use></svg></p>
+              <p class="selected-theme"><span></span><span data-i18n-ja="適用中">已应用</span> <b id="currentThemeLabel"><span data-i18n-ja="ネオンアリーナ">霓虹竞技</span></b><svg class="icon"><use href="#i-check"></use></svg></p>
             </section>
 
-            <section class="settings-section"><div class="section-label"><h3>弹幕外观</h3><span>APPEARANCE</span></div>
-              <div class="slider-field"><label for="fontSize">文字大小</label><output id="fontSizeValue" for="fontSize">17px</output><input id="fontSize" type="range" min="14" max="24" value="17" style="--range-fill: 30.0%;"><div class="range-bounds"><span>Aa</span><span>Aa</span></div></div>
-              <div class="slider-field"><label for="opacity">面板不透明度</label><output id="opacityValue" for="opacity">84%</output><input id="opacity" type="range" min="30" max="100" value="84" style="--range-fill: 77.1%;"></div>
-              <div class="slider-field"><label for="spacing">消息间距</label><output id="spacingValue" for="spacing">10px</output><input id="spacing" type="range" min="6" max="18" value="10" style="--range-fill: 33.3%;"></div>
+            <section class="settings-section"><div class="section-label"><h3 data-i18n-ja="コメントの外観">弹幕外观</h3><span>APPEARANCE</span></div>
+              <div class="slider-field"><label for="fontSize" data-i18n-ja="文字サイズ">文字大小</label><output id="fontSizeValue" for="fontSize">17px</output><input id="fontSize" type="range" min="14" max="24" value="17" style="--range-fill: 30.0%;"><div class="range-bounds"><span>Aa</span><span>Aa</span></div></div>
+              <div class="slider-field"><label for="opacity" data-i18n-ja="パネルの不透明度">面板不透明度</label><output id="opacityValue" for="opacity">84%</output><input id="opacity" type="range" min="30" max="100" value="84" style="--range-fill: 77.1%;"></div>
+              <div class="slider-field"><label for="spacing" data-i18n-ja="メッセージの間隔">消息间距</label><output id="spacingValue" for="spacing">10px</output><input id="spacing" type="range" min="6" max="18" value="10" style="--range-fill: 33.3%;"></div>
             </section>
 
-            <section class="settings-section display-section"><div class="section-label"><h3>显示偏好</h3><span>DISPLAY</span></div>
-              <label class="toggle-row" for="showAvatar"><span>显示用户头像</span><input id="showAvatar" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
-              <label class="toggle-row" for="showBadge"><span>显示粉丝勋章</span><input id="showBadge" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
-              <label class="toggle-row" for="showTime"><span>显示消息时间</span><input id="showTime" type="checkbox" role="switch"><span class="toggle-track"></span></label>
-              <label class="toggle-row" for="motionEnabled"><span>场景和弹幕动效<span class="new-label">FX</span></span><input id="motionEnabled" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+            <section class="settings-section display-section"><div class="section-label"><h3 data-i18n-ja="表示設定">显示偏好</h3><span>DISPLAY</span></div>
+              <label class="toggle-row" for="showAvatar"><span data-i18n-ja="ユーザーアイコンを表示">显示用户头像</span><input id="showAvatar" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="showBadge"><span data-i18n-ja="ファンバッジを表示">显示粉丝勋章</span><input id="showBadge" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="showTime"><span data-i18n-ja="投稿時刻を表示">显示消息时间</span><input id="showTime" type="checkbox" role="switch"><span class="toggle-track"></span></label>
+              <label class="toggle-row" for="motionEnabled"><span><span data-i18n-ja="背景とコメントのアニメーション">场景和弹幕动效</span><span class="new-label">FX</span></span><input id="motionEnabled" type="checkbox" checked="" role="switch"><span class="toggle-track"></span></label>
             </section>
           </div>
         </aside>
@@ -113,6 +113,6 @@
     </main>
   </div>
 
-<dialog id="helpDialog" class="help-dialog"><div class="dialog-top"><h2>直播工作台</h2><button data-close-dialog>关闭</button></div><div class="help-body"><p>在客户端设置中填写 DMJ 地址和接收令牌。此处显示房间的实时互动，可调整主题、字号和卡片透明度。OBS 采集客户端的推流窗口。</p></div></dialog>
+<dialog id="helpDialog" class="help-dialog"><div class="dialog-top"><h2 data-i18n-ja="配信スタジオ">直播工作台</h2><button data-close-dialog data-i18n-ja="閉じる">关闭</button></div><div class="help-body"><p data-i18n-ja="クライアントの設定で DMJ のアドレスと受信用トークンを入力してください。この画面には配信中のコメントやギフトが表示されます。テーマ、文字サイズ、カードの透明度を変更できます。OBS ではクライアントの配信用ウィンドウをキャプチャしてください。">在客户端设置中填写 DMJ 地址和接收令牌。此处显示房间的实时互动，可调整主题、字号和卡片透明度。OBS 采集客户端的推流窗口。</p></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body></html>

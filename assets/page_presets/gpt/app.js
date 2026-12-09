@@ -1,10 +1,13 @@
 (() => {
   'use strict';
 
+  const t = window.MilkyLocale?.t ?? (zh => zh);
+  const uiLocale = t('zh-CN', 'ja-JP');
+
   const THEMES = {
-    acid: { name: '霓虹竞技', tag: 'NEON ARENA' },
-    ice: { name: '极夜战术', tag: 'FROST TACTICS' },
-    violet: { name: '像素派对', tag: 'PIXEL PARTY' }
+    acid: { name: t('霓虹竞技', 'ネオンアリーナ'), tag: 'NEON ARENA' },
+    ice: { name: t('极夜战术', '極夜タクティクス'), tag: 'FROST TACTICS' },
+    violet: { name: t('像素派对', 'ピクセルパーティー'), tag: 'PIXEL PARTY' }
   };
   function makeElement(tag, className, text) {
     const element = document.createElement(tag);
@@ -14,7 +17,7 @@
   }
 
   function formatTime(timestamp) {
-    return new Date(timestamp).toLocaleTimeString('zh-CN', {
+    return new Date(timestamp).toLocaleTimeString(uiLocale, {
       hour: '2-digit', minute: '2-digit', hour12: false
     });
   }
@@ -41,8 +44,8 @@
     const body = makeElement('div', 'message-body');
     if (m.type === 'sc') {
       const label = makeElement('div', 'message-label');
-      label.append(makeElement('span', '', '醒目留言'));
-      if (m.amount !== null) label.append(makeElement('strong', 'sc-amount', '¥' + m.amount));
+      label.append(makeElement('span', '', t('醒目留言', 'スーパーチャット')));
+      if (m.amount !== null) label.append(makeElement('strong', 'sc-amount', t('¥', 'CN¥') + m.amount));
       if (m.displayEndsAt) {
         const remaining = makeElement('time', 'sc-remaining');
         remaining.dataset.dmjDeadline = String(m.displayEndsAt);
@@ -53,7 +56,7 @@
     const meta = makeElement('div', 'message-meta');
     if (m.medalName) meta.append(makeElement('span', 'fan-badge', [m.medalName, m.medalLevel].filter(Boolean).join(' ')));
     if (m.name) meta.append(makeElement('span', 'username', m.name));
-    if (m.history || m.type === 'chat-mirror') meta.append(makeElement('span', 'fan-badge', m.history ? '回补' : '跨房'));
+    if (m.history || m.type === 'chat-mirror') meta.append(makeElement('span', 'fan-badge', m.history ? t('回补', '履歴') : t('跨房', '他ルーム')));
     if (m.serverTime > 0) {
       const time = makeElement('time', 'message-time', formatTime(m.serverTime));
       time.dateTime = new Date(m.serverTime).toISOString();
@@ -62,27 +65,27 @@
     if (meta.childElementCount) body.append(meta);
     const line = makeElement('div', 'message-text');
     const raw = m.platform.data || {};
-    const labels = {'live-start':'直播开始', 'live-end':'直播结束', 'interaction-end':'互动场次结束',
-      'room-enter':'进入直播间', 'platform-event':m.platform.cmd || '平台事件'};
+    const labels = {'live-start':t('直播开始', '配信開始'), 'live-end':t('直播结束', '配信終了'), 'interaction-end':t('互动场次结束', '交流セッション終了'),
+      'room-enter':t('进入直播间', '入室'), 'platform-event':m.platform.cmd || t('平台事件', 'プラットフォームイベント')};
     if (m.type === 'gift') {
       if (m.giftIcon) {
         const img = makeElement('img', 'dmj-emote'); img.src = m.giftIcon; img.alt = ''; line.append(img);
       }
-      line.append(document.createTextNode('送出 '), makeElement('strong', 'gift-name', m.giftName || '礼物'));
+      line.append(document.createTextNode(t('送出 ', 'ギフト：')), makeElement('strong', 'gift-name', m.giftName || t('礼物', 'ギフト')));
       if (m.count !== null) line.append(makeElement('span', 'gift-count', ' ×' + m.count));
-      if (m.amount !== null) line.append(document.createTextNode(' · 道具价值 ¥' + m.amount));
-      if (m.blindGift) line.append(document.createTextNode(' · 盲盒'));
-      if (m.data.comboCount != null) line.append(document.createTextNode(' · 连击 ' + m.data.comboCount));
+      if (m.amount !== null) line.append(document.createTextNode(t(' · 道具价值 ¥', ' · アイテム価値 CN¥') + m.amount));
+      if (m.blindGift) line.append(document.createTextNode(t(' · 盲盒', ' · ミステリーボックス')));
+      if (m.data.comboCount != null) line.append(document.createTextNode(t(' · 连击 ', ' · コンボ ') + m.data.comboCount));
     } else if (m.type === 'guard') {
-      const rank = ({1:'总督',2:'提督',3:'舰长'})[m.guardLevel] || '大航海';
+      const rank = ({1:t('总督', '総督'),2:'提督',3:t('舰长', '艦長')})[m.guardLevel] || '大航海';
       article.dataset.rank = ({1:'governor', 2:'admiral', 3:'captain'})[m.guardLevel] || 'unknown';
-      line.append(document.createTextNode('开通 '), makeElement('strong', 'guard-nameplate', rank));
+      line.append(document.createTextNode(t('开通 ', '艦隊加入：')), makeElement('strong', 'guard-nameplate', rank));
       line.append(document.createTextNode((m.count === null ? '' : ' ×' + m.count + m.guardUnit) +
-        (m.amount === null ? '' : ' · ¥' + m.amount)));
+        (m.amount === null ? '' : t(' · ¥', ' · CN¥') + m.amount)));
     } else if (m.type === 'like') {
-      line.textContent = '点赞' + (m.count === null ? '' : ' ×' + m.count);
+      line.textContent = t('点赞', 'いいね') + (m.count === null ? '' : ' ×' + m.count);
     } else if (m.emojiImgUrl) {
-      const img = makeElement('img', 'dmj-emote'); img.src = m.emojiImgUrl; img.alt = m.text || '表情';
+      const img = makeElement('img', 'dmj-emote'); img.src = m.emojiImgUrl; img.alt = m.text || t('表情', '絵文字');
       img.addEventListener('error', () => img.replaceWith(document.createTextNode(img.alt)), {once:true});
       line.append(img);
     } else {
@@ -246,8 +249,8 @@
         }
       }
       byId('activitySummary').textContent = [
-        receivedLike ? (likes > 0 ? '近况点赞 ' + likes : '收到点赞') : '',
-        entries > 0 ? '进场 ' + entries : ''
+        receivedLike ? (likes > 0 ? t('近况点赞 ', '最近のいいね ') + likes : t('收到点赞', 'いいねを受信')) : '',
+        entries > 0 ? t('进场 ', '入室 ') + entries : ''
       ].filter(Boolean).join(' · ');
     }
     function scheduleActivity() {
@@ -266,9 +269,16 @@
     function setStatus(s) {
       const label = byId('connectionInfo').querySelector('div span');
       const transportDown = s.transport && !['ready', 'status', 'connected'].includes(s.transport);
-      const states = {connecting:'正在连接 DMJ', waiting_ready:'等待 DMJ 就绪', reconnecting:'正在重连 DMJ', no_token:'请填写接收令牌', stopped:'DMJ 已断开', error:'DMJ 连接失败'};
-      const status = transportDown ? (states[s.transport] || 'DMJ 未连接') :
-        s.online === true ? 'B 站上游在线' : s.online === false ? 'B 站上游离线' : '等待上游状态';
+      const states = {
+        connecting: t('正在连接 DMJ', 'DMJ に接続中'),
+        waiting_ready: t('等待 DMJ 就绪', 'DMJ の準備待ち'),
+        reconnecting: t('正在重连 DMJ', 'DMJ に再接続中'),
+        no_token: t('请填写接收令牌', '受信用トークンを入力してください'),
+        stopped: t('DMJ 已断开', 'DMJ 切断済み'),
+        error: t('DMJ 连接失败', 'DMJ 接続失敗')
+      };
+      const status = transportDown ? (states[s.transport] || t('DMJ 未连接', 'DMJ 未接続')) :
+        s.online === true ? t('B 站上游在线', 'Bilibili 上流接続中') : s.online === false ? t('B 站上游离线', 'Bilibili 上流オフライン') : t('等待上游状态', '上流の状態を確認中');
       label.textContent = status;
       const indicator = byId('chatSignal');
       indicator.dataset.state = transportDown ? 'waiting' : s.online === true ? 'online' : s.online === false ? 'offline' : 'waiting';
@@ -283,12 +293,12 @@
       if (activityFrame) window.cancelAnimationFrame(activityFrame);
       renderActivity();
       for (const k of Object.keys(counts)) counts[k] = 0;
-      byId('connectionInfo').querySelector('div span').textContent = '等待连接';
+      byId('connectionInfo').querySelector('div span').textContent = t('等待连接', '接続待ち');
       byId('connectionInfo').classList.remove('dmj-online');
       const indicator = byId('chatSignal');
       indicator.dataset.state = 'waiting';
-      indicator.setAttribute('aria-label', '等待连接');
-      indicator.title = '等待连接';
+      indicator.setAttribute('aria-label', t('等待连接', '接続待ち'));
+      indicator.title = t('等待连接', '接続待ち');
       updateCounts();
     }
     function upsert(m, previous) {
@@ -346,7 +356,7 @@
       settings = { ...defaults };
       applySettings();
       saveSettings();
-      showToast('已恢复默认外观设置');
+      showToast(t('已恢复默认外观设置', '外観を初期設定に戻しました'));
     });
 
     byId('previewToggle')?.addEventListener('click', event => {
@@ -356,13 +366,13 @@
       const transparent = stage.classList.toggle('stage-transparent');
       byId('previewToggle').setAttribute('aria-pressed', String(transparent));
       window.MilkyEffects?.reconcile();
-      if (byId('previewModeText')) byId('previewModeText').textContent = transparent ? '透明预览' : '游戏画面';
+      if (byId('previewModeText')) byId('previewModeText').textContent = transparent ? t('透明预览', '透過プレビュー') : t('游戏画面', 'ゲーム画面');
     });
 
     function syncFullscreenButton() {
       const expanded = Boolean(document.fullscreenElement) || document.body.classList.contains('stage-expanded');
       byId('fullscreenButton')?.setAttribute('aria-pressed', String(expanded));
-      byId('fullscreenButton')?.setAttribute('aria-label', expanded ? '退出全屏预览' : '全屏预览');
+      byId('fullscreenButton')?.setAttribute('aria-label', expanded ? t('退出全屏预览', '全画面表示を終了') : t('全屏预览', '全画面プレビュー'));
       scheduleFitMessages();
     }
 
@@ -380,7 +390,7 @@
           await stage.requestFullscreen();
         } catch (_) {
           document.body.classList.add('stage-expanded');
-          showToast('已展开预览，按 Esc 返回');
+          showToast(t('已展开预览，按 Esc 返回', 'プレビューを拡大しました。Esc で戻れます'));
         }
       }
       syncFullscreenButton();
@@ -471,6 +481,7 @@
     });
     applySettings();
     reset();
+    syncFullscreenButton();
     window.MilkyDMJ.subscribe({reset, status:setStatus, upsert, remove});
     scheduleFitMessages();
   }

@@ -2,13 +2,23 @@
 
 每套预设包含一个 HTML 入口及其 CSS、JavaScript、图片和字体，可以在断网时加载界面。客户端共用一条 DMJ 接收连接，桌面浮窗、OBS 窗口和页面预设共享这条连接。
 
+## 从可编辑模板开始
+
+在「设置 → 页面预设」点「保存可修改的示例 ZIP」，也可以直接取同一份文件。[下载示例 ZIP](../assets/examples/page-preset-starter.zip?raw=1)
+
+1. 解压 ZIP，用浏览器打开 `index.html` 看样例布局。包中的 `README.md` 有中日文修改步骤。
+2. 修改 `manifest.json` 的 `id` 和 `name`；`names.ja` 可选，填写后客户端在日语界面使用它。改配色和间距用 `style.css`，改卡片和消息显示用 `page.js`。
+3. 选中清单、HTML、CSS、JS 和自带素材压成普通 ZIP。打开 ZIP 第一层要能看到 `manifest.json`。在「设置 → 页面预设 → 导入页面预设」选中 ZIP，点「应用」。
+4. 在设置首项「语言」切换简体中文／日本語；主播和 OBS 两窗会按当前语言重新加载，同场内容静默恢复。调试真实消息映射需要在客户端中导入。
+
 ## 文件布局
 
 ```text
 manifest.json
 index.html
-css/style.css
-js/page.js
+style.css
+page.js
+README.md
 ```
 
 ```json
@@ -16,6 +26,7 @@ js/page.js
   "schemaVersion": 1,
   "id": "my-studio",
   "name": "我的直播间",
+  "names": { "ja": "マイスタジオ" },
   "entry": "index.html"
 }
 ```
@@ -26,9 +37,13 @@ js/page.js
 
 ## 导入 ZIP
 
-将 `manifest.json`、入口和资源直接放在 ZIP 根目录，再在客户端选择导入。客户端完成校验后一次性安装到用户数据目录的 `page_presets/<id>/`。内置 ID 和已安装 ID 都有唯一归属。重复导入时会提示冲突，可为新设计换一个 ID。
+`manifest.json` 必须放在 ZIP 根目录，HTML 入口和资源可以放在子目录。例如 `entry` 为 `pages/main.html` 时，ZIP 中须确实包含该文件。客户端完成校验后一次性安装到用户数据目录的 `page_presets/<id>/`。内置 ID 和已安装 ID 都有唯一归属。重复导入时会提示冲突，可为新设计换一个 ID。
 
 ZIP 和解包内容各自最多 256 MiB，最多 4,096 个条目。包内使用普通目录和文件，清单最大 64 KiB。HTML、CSS 和 JS 如依赖框架或构建工具，请打包可离线加载的产物。
+
+## 跟随界面语言
+
+宿主在页面脚本执行前提供 `window.MilkyLocale.language`（`zh` 或 `ja`）及 `MilkyLocale.t(中文, 日文)`。静态控件可写成 `<span data-i18n-ja="接続待ち">等待连接</span>`，带图标的按钮将标记加在文字的子元素上。标题、占位文字和无障碍提示支持 `data-i18n-ja-title`、`data-i18n-ja-placeholder`、`data-i18n-ja-aria-label`、`data-i18n-ja-alt`，页面元数据支持 `data-i18n-ja-content`。动态状态用 `MilkyLocale.t('上游在线', '上流オンライン')` 设置。只给界面文案提供译文。聊天原文、昵称和当前窗口的 `displayTranslation` 直接显示后端内容。已有导入预设如只写了一种语言，可参照模板补上另一种语言。
 
 ## 接收弹幕
 

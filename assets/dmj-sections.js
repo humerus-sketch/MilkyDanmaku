@@ -4,6 +4,7 @@
   const isChat = m => m.type === 'chat' || m.type === 'chat-mirror';
   const isPaid = m => ['sc', 'gift', 'guard'].includes(m.type);
   const obs = window.dmjSurface === 'obs';
+  const t = window.MilkyLocale.t;
 
   function element(tag, cls, value) {
     const node = document.createElement(tag);
@@ -13,9 +14,9 @@
   }
 
   function pinButton(key) {
-    const button = element('button', 'dmj-pin-action', key ? '置顶' : '取消置顶');
+    const button = element('button', 'dmj-pin-action', key ? t('置顶', '固定') : t('取消置顶', '固定解除'));
     button.type = 'button';
-    button.title = key ? '在主播窗和 OBS 置顶这条弹幕' : '取消两窗置顶';
+    button.title = key ? t('在主播窗和 OBS 置顶这条弹幕', '配信者・OBS の両方にこのコメントを固定') : t('取消两窗置顶', '両方の固定を解除');
     button.addEventListener('click', event => {
       event.stopPropagation();
       window.MilkyPin.set(key);
@@ -46,7 +47,7 @@
     document.head.append(style);
     document.documentElement.classList.toggle('dmj-obs', obs);
     const deck = element('section', 'dmj-fixed');
-    deck.setAttribute('aria-label', '置顶和互动消息');
+    deck.setAttribute('aria-label', t('置顶和互动消息', '固定コメントと配信通知'));
     before.before(deck);
     const slots = new Map();
     const scs = new Map();
@@ -64,7 +65,7 @@
       if (previous?.message === m && previous.others === others) return;
       const node = element('div', 'dmj-slot');
       if (slot === 'pin' || others > 0) {
-        const label = element('div', 'dmj-fixed-label', slot === 'pin' ? '置顶弹幕' : '醒目留言 +' + others);
+        const label = element('div', 'dmj-fixed-label', slot === 'pin' ? t('置顶弹幕', '固定コメント') : t('醒目留言 +', 'スーパーチャット +') + others);
         if (slot === 'pin' && !obs) label.append(pinButton(null));
         node.append(label);
       }

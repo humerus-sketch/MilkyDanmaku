@@ -1,21 +1,24 @@
 (() => {
   'use strict';
 
+  const t = window.MilkyLocale?.t ?? (zh => zh);
+  const uiLocale = t('zh-CN', 'ja-JP');
+
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const defaults = { streamer: '', room: '', title: '', theme: 'acid', showMission: true, showSquad: true, showScene: true, effects: true };
   const labels = {
-    chat: '弹幕', 'chat-mirror': '跨房弹幕', gift: '礼物', sc: '醒目留言', guard: '大航海',
-    like: '点赞', 'room-enter': '进入直播间', 'live-start': '开播', 'live-end': '下播',
-    'interaction-end': '互动场次结束', 'platform-event': '平台事件'
+    chat: t('弹幕', 'コメント'), 'chat-mirror': t('跨房弹幕', '他ルームのコメント'), gift: t('礼物', 'ギフト'), sc: t('醒目留言', 'スーパーチャット'), guard: '大航海',
+    like: t('点赞', 'いいね'), 'room-enter': t('进入直播间', '入室'), 'live-start': t('开播', '配信開始'), 'live-end': t('下播', '配信終了'),
+    'interaction-end': t('互动场次结束', '交流セッション終了'), 'platform-event': t('平台事件', 'プラットフォームイベント')
   };
-  const guardNames = { 1: '总督', 2: '提督', 3: '舰长' };
+  const guardNames = { 1: t('总督', '総督'), 2: '提督', 3: t('舰长', '艦長') };
   const guardStyles = { 1: 'governor', 2: 'admiral', 3: 'captain' };
   const feed = $('#feed');
   const records = new Map();
   const live = { room: '', title: '', streamer: '', label: '', source: '', sessionStart: 0, online: null };
   const state = { consoleCloseTimer: null, lastFocusedElement: null };
-  const money = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 3 });
+  const money = new Intl.NumberFormat(uiLocale, { style: 'currency', currency: 'CNY', minimumFractionDigits: 0, maximumFractionDigits: 3 });
   let config = { ...defaults };
   let isObs = window.dmjSurface === 'obs';
   let refreshId = 0;
@@ -66,7 +69,7 @@
     }
     const when = new Date(m.serverTime);
     if (m.serverTime != null && Number.isFinite(when.getTime())) {
-      const time = element('time', 'msg__time', when.toLocaleTimeString('zh-CN', { hour12: false }));
+      const time = element('time', 'msg__time', when.toLocaleTimeString(uiLocale, { hour12: false }));
       time.dateTime = when.toISOString();
       meta.append(time);
     }
@@ -75,9 +78,9 @@
 
   function eventText(m) {
     switch (m.type) {
-      case 'gift': return (m.giftName || '礼物') + (m.count != null ? ' ×' + m.count : '');
+      case 'gift': return (m.giftName || t('礼物', 'ギフト')) + (m.count != null ? ' ×' + m.count : '');
       case 'guard': return (guardNames[m.guardLevel] || '大航海') + (m.count != null ? ' ×' + m.count + m.guardUnit : '');
-      case 'like': return (m.text || '点赞') + (m.count != null ? ' ×' + m.count : '');
+      case 'like': return (m.text || t('点赞', 'いいね')) + (m.count != null ? ' ×' + m.count : '');
       case 'live-start':
       case 'live-end': return m.data.title || m.platform?.data?.title || '';
       case 'platform-event': return m.text || m.platform?.cmd || m.data.command || '';
@@ -122,15 +125,15 @@
     if (!isChat) body.append(element('div', 'event__kicker', labels[m.type] || m.type));
     body.append(metadata(m));
     const line = element('p', isChat ? 'msg__text' : 'event__line', eventText(m));
-    if (m.type === 'gift' && m.blindGift) line.append(document.createTextNode(' · 盲盒'));
+    if (m.type === 'gift' && m.blindGift) line.append(document.createTextNode(t(' · 盲盒', ' · ミステリーボックス')));
     const combo = m.type === 'gift' ? String(m.data.comboCount ?? '') : '';
     if (/^[1-9]\d*$/.test(combo)) {
-      const meter = element('span', 'combo-meter', '连击 ' + combo);
+      const meter = element('span', 'combo-meter', t('连击 ', 'コンボ ') + combo);
       // The ticks saturate at six. The label always preserves the exact decimal count.
       meter.style.setProperty('--ticks', combo.length > 1 ? 6 : Math.min(6, Number(combo)));
       line.append(meter);
     }
-    appendIf(line, picture(m.emojiImgUrl, 'dmj-emote', '表情'));
+    appendIf(line, picture(m.emojiImgUrl, 'dmj-emote', t('表情', '絵文字')));
     body.append(line);
     const translation = m.displayTranslation;
     if (translation && translation !== m.text) body.append(element('p', 'dmj-translation', translation));
@@ -142,7 +145,7 @@
     row.append(body);
     if (!isSc && Number.isFinite(m.amount)) {
       const value = element('div', 'event__value');
-      value.append(element('small', '', '价值'), element('b', '', money.format(m.amount)));
+      value.append(element('small', '', t('价值', 'アイテム価値')), element('b', '', money.format(m.amount)));
       row.append(value);
     }
     return row;
@@ -173,7 +176,7 @@
       if (m.data.roomId || raw.room_id) live.room = String(m.data.roomId || raw.room_id);
       if (m.source) live.source = m.source;
       if (m.type === 'live-start' || m.type === 'live-end') {
-        live.label = m.type === 'live-start' ? '已开播' : '已下播';
+        live.label = m.type === 'live-start' ? t('已开播', '配信中') : t('已下播', '配信終了');
         if (m.data.title || raw.title) live.title = String(m.data.title || raw.title);
         if (m.name) live.streamer = m.name;
       }
@@ -203,16 +206,23 @@
   }
 
   function showStatus(frame) {
-    const transport = { no_token: '未配置令牌', connecting: '连接中', waiting_ready: '等待就绪', reconnecting: '正在重连', stopped: '已断开', error: '连接失败' }[frame?.transport];
+    const transport = {
+      no_token: t('未配置令牌', 'トークン未設定'),
+      connecting: t('连接中', '接続中'),
+      waiting_ready: t('等待就绪', '準備待ち'),
+      reconnecting: t('正在重连', '再接続中'),
+      stopped: t('已断开', '切断済み'),
+      error: t('连接失败', '接続失敗')
+    }[frame?.transport];
     const ready = Boolean(frame && !frame.transport);
     const online = ready ? frame.online : null;
     live.online = online;
     live.sessionStart = ready ? frame.connectedSince : 0;
-    const value = transport || (online === true ? '上游在线' : online === false ? '上游离线' : '等待连接');
+    const value = transport || (online === true ? t('上游在线', '上流接続中') : online === false ? t('上游离线', '上流オフライン') : t('等待连接', '接続待ち'));
     for (const id of ['linkText', 'footState', 'liveLabel', 'radarState', 'signalState', 'bridgeState'])
       document.getElementById(id).textContent = value;
     $('#linkSub').textContent = ready ? 'DMJ CONNECTED' : 'DMJ v1';
-    $('#radarInfo').textContent = ready ? 'DMJ 已连接' : 'DMJ v1';
+    $('#radarInfo').textContent = ready ? t('DMJ 已连接', 'DMJ 接続済み') : 'DMJ v1';
     $('#bridgeDot').className = 'status-dot ' + (online ? 'status-dot--live' : 'is-warn');
     tickClock();
   }
@@ -221,23 +231,28 @@
     const items = ordered.map(x => x.m);
     const chats = items.filter(m => m.type === 'chat' || m.type === 'chat-mirror').length;
     const support = items.filter(m => ['gift', 'guard', 'sc'].includes(m.type));
-    $('#likeCount').textContent = items.reduce((sum, m) => sum + (m.type === 'like' && Number.isFinite(m.count) ? m.count : 0), 0).toLocaleString();
-    $('#totalComms').textContent = chats.toLocaleString();
-    $('#crewValue').textContent = items.filter(m => m.type === 'guard').length.toLocaleString();
-    $('#msgCount').textContent = $('#listSize').textContent = items.length.toLocaleString();
+    $('#likeCount').textContent = items.reduce((sum, m) => sum + (m.type === 'like' && Number.isFinite(m.count) ? m.count : 0), 0).toLocaleString(uiLocale);
+    $('#totalComms').textContent = chats.toLocaleString(uiLocale);
+    $('#crewValue').textContent = items.filter(m => m.type === 'guard').length.toLocaleString(uiLocale);
+    $('#msgCount').textContent = $('#listSize').textContent = items.length.toLocaleString(uiLocale);
     const last = items[items.length - 1];
-    const lastLabel = last ? (labels[last.type] || last.type) : '等待直播间事件';
+    const lastLabel = last ? (labels[last.type] || last.type) : t('等待直播间事件', '配信イベントを待機中');
     $('#lastEvent').textContent = lastLabel;
     const entries = items.filter(m => m.type === 'room-enter').length;
     const activity = [];
     if (items.some(m => m.type === 'like')) {
-      activity.push($('#likeCount').textContent === '0' ? '收到点赞' : '列表内点赞 ' + $('#likeCount').textContent);
+      activity.push($('#likeCount').textContent === '0' ? t('收到点赞', 'いいねを受信') : t('列表内点赞 ', '表示中のいいね ') + $('#likeCount').textContent);
     }
-    if (entries) activity.push('进场 ' + entries);
+    if (entries) activity.push(t('进场 ', '入室 ') + entries);
     $('#ticker').textContent = [lastLabel, ...activity].join(' · ');
     const mix = $('#mix');
     mix.replaceChildren();
-    for (const [label, count] of [['弹幕', chats], ['支援', support.length], ['其他事件', items.length - chats - support.length]]) {
+    const categories = [
+      [labels.chat, chats],
+      [t('支援', '応援'), support.length],
+      [t('其他事件', 'その他のイベント'), items.length - chats - support.length]
+    ];
+    for (const [label, count] of categories) {
       const group = element('div', 'sidequest');
       const header = element('div', 'sidequest__row');
       header.append(element('span', '', label), element('b', '', count));
@@ -251,7 +266,7 @@
     const list = $('#supportList');
     list.replaceChildren();
     const recent = support.slice(-3).reverse();
-    if (!recent.length) list.append(element('p', 'dmj-empty', '等待礼物、醒目留言或上舰'));
+    if (!recent.length) list.append(element('p', 'dmj-empty', t('等待礼物、醒目留言或上舰', 'ギフト・スーパーチャット・艦隊加入を待機中')));
     recent.forEach((m, i) => {
       const row = element('div', i ? 'squad__row' : 'squad__row squad__row--first');
       const avatar = element('span', 'squad__avatar', (m.name || '·').slice(0,1));
@@ -286,10 +301,10 @@
   }
 
   function updateTitle() {
-    const name = config.streamer || live.streamer || '战术终端';
+    const name = config.streamer || live.streamer || t('战术终端', '戦術端末');
     $('#brandName').replaceChildren(document.createTextNode(name + ' '), element('span', '', 'NIGHTFALL'));
     $('#roomLabel').textContent = 'ROOM / ' + (live.room || config.room || '—');
-    $('#streamTitle').textContent = config.title || live.title || '弹幕通讯';
+    $('#streamTitle').textContent = config.title || live.title || t('弹幕通讯', 'コメント通信');
     $('#liveState').textContent = live.label || 'DMJ v1';
     $('#sourceName').textContent = live.source || '—';
   }
@@ -454,7 +469,7 @@
   function setSurface() {
     isObs = window.dmjSurface === 'obs';
     document.body.classList.toggle('is-obs', isObs);
-    $('#surface').textContent = isObs ? 'OBS' : '主播端';
+    $('#surface').textContent = isObs ? 'OBS' : t('主播端', '配信者側');
   }
   function subscribe() {
     if (!window.MilkyDMJ) return;

@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QIODevice, QSaveFile, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -45,6 +45,7 @@ from ..config import (
     ConfigStore,
     ExternalFeedConfig,
     app_home,
+    resource_dir,
 )
 from ..feeds.dmj_feed import DmjFeedError, dmj_endpoint, dmj_events_url, probe_dmj
 from ..i18n import LANG_JA, LANG_ZH, get_language, set_language, tr
@@ -122,6 +123,7 @@ class SettingsDialog(QDialog):
     binding_requested = Signal(str, str, str)  # DMJ URL, room id, identity code (empty to resume)
     feed_test_finished = Signal(int, bool, str, object)
     language_changed = Signal(str)
+    speech_preview_requested = Signal()
 
     def __init__(
         self,
@@ -251,6 +253,7 @@ class SettingsDialog(QDialog):
         self._current_tab = self.tabs.currentIndex() if self.tabs.count() else 0
         self.tabs.blockSignals(True)
         self.tabs.clear()
+        self._add_page(tr("tab.language"), self._build_language_tab())
         self._add_page(tr("tab.connection"), self._build_connection_tab())
         self._add_page(tr("page.presets"), self._build_page_presets())
         self._add_page(tr("tab.window"), self._build_window_tab())
@@ -435,6 +438,18 @@ class SettingsDialog(QDialog):
     # ==================================================================
     # 各标签页
     # ==================================================================
+    def _build_language_tab(self) -> QWidget:
+        page, form = self._page()
+        form.addRow(section_title(tr("tab.language")))
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem(tr("lang.zh"), LANG_ZH)
+        self.lang_combo.addItem(tr("lang.ja"), LANG_JA)
+        self.lang_combo.setCurrentIndex(0 if get_language() == LANG_ZH else 1)
+        self.lang_combo.currentIndexChanged.connect(self._on_language_changed)
+        form.addRow(tr("ui.language"), self.lang_combo)
+        form.addRow("", self._hint(tr("ui.language_hint")))
+        return page
+
     def _build_connection_tab(self) -> QWidget:
         page, form = self._page()
         form.addRow(section_title(tr("conn.dmj_section")))
@@ -510,7 +525,7 @@ class SettingsDialog(QDialog):
         form.addRow(section_title(tr("page.presets")))
         combo = QComboBox()
         for preset in list_page_presets(self._store.home):
-            combo.addItem(preset.name, preset.id)
+            combo.addItem(preset.display_name(get_language()), preset.id)
         combo.setCurrentIndex(combo.findData(self.cfg.ui.page_preset))
         motion = QComboBox()
         for mode in ("standard", "light", "off"):
@@ -534,9 +549,14 @@ class SettingsDialog(QDialog):
         form.addRow(tr("page.active"), combo)
         form.addRow(tr("page.motion"), motion)
         self._add_int(form, "ui", "page_zoom", "page.zoom", 25, 300, 5, True, " %")
+        form.addRow(section_title(tr("page.import_section")))
+        form.addRow("", self._hint(tr("page.import_hint")))
         button = QPushButton(tr("page.import"))
         button.clicked.connect(lambda: self._import_page(combo))
         form.addRow("", button)
+        save_example = QPushButton(tr("page.export_example"))
+        save_example.clicked.connect(self._save_page_example)
+        form.addRow("", save_example)
         return page
 
     def _import_page(self, combo: QComboBox) -> None:
@@ -548,8 +568,23 @@ class SettingsDialog(QDialog):
         except (ValueError, OSError) as error:
             QMessageBox.warning(self, tr("page.import"), str(error))
             return
-        combo.addItem(preset.name, preset.id)
+        combo.addItem(preset.display_name(get_language()), preset.id)
         combo.setCurrentIndex(combo.count() - 1)
+
+    def _save_page_example(self) -> None:
+        filename = "page-preset-starter.zip"
+        path, _ = QFileDialog.getSaveFileName(self, tr("page.export_example"), filename, "ZIP (*.zip)")
+        if not path:
+            return
+        try:
+            contents = (resource_dir() / "assets" / "examples" / filename).read_bytes()
+            output = QSaveFile(path)
+            if not output.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise OSError(output.errorString())
+            if output.write(contents) != len(contents) or not output.commit():
+                raise OSError(output.errorString())
+        except OSError as error:
+            QMessageBox.warning(self, tr("page.export_example"), tr("page.export_failed", error=error))
 
     def _build_window_tab(self) -> QWidget:
         page, form = self._page()
@@ -601,7 +636,21 @@ class SettingsDialog(QDialog):
         form.addRow("", self._hint(tr("tr.split_hint")))
         self._add_bool(form, "translation", "speak_japanese", "tr.speak_japanese")
         form.addRow("", self._hint(tr("tr.speak_japanese_hint")))
+        preview = QPushButton(tr("speech.preview"))
+        self.speech_feedback = self._hint("")
+        self.speech_feedback.hide()
+        preview.clicked.connect(self._preview_speech)
+        form.addRow("", preview)
+        form.addRow("", self.speech_feedback)
         return page
+
+    def _preview_speech(self) -> None:
+        self.speech_feedback.hide()
+        self.speech_preview_requested.emit()
+
+    def show_speech_error(self, message: str) -> None:
+        self.speech_feedback.setText(message)
+        self.speech_feedback.show()
 
     def _build_filter_tab(self) -> QWidget:
         page, form = self._page()
@@ -673,13 +722,6 @@ class SettingsDialog(QDialog):
         desc.setWordWrap(True)
         form.addRow("", desc)
 
-        self.lang_combo = QComboBox()
-        self.lang_combo.addItem(tr("lang.zh"), LANG_ZH)
-        self.lang_combo.addItem(tr("lang.ja"), LANG_JA)
-        self.lang_combo.setCurrentIndex(0 if get_language() == LANG_ZH else 1)
-        self.lang_combo.currentIndexChanged.connect(self._on_language_changed)
-        form.addRow(tr("ui.language"), self.lang_combo)
-
         form.addRow(section_title(tr("tab.hotkey")))
         shortcut = QLabel(tr("about.shortcut"))
         shortcut.setWordWrap(True)
@@ -695,19 +737,23 @@ class SettingsDialog(QDialog):
     # 交互
     # ==================================================================
     def _on_language_changed(self, _index: int) -> None:
-        lang = self._about_lang_value()
+        lang = self.lang_combo.currentData()
+        if lang not in (LANG_ZH, LANG_JA) or lang == get_language():
+            return
         set_language(lang)
         self.cfg.ui.language = lang
         self.language_changed.emit(lang)
         self._retranslate_chrome()
         # 延后重建，避免在信号处理中销毁触发信号的控件
-        QTimer.singleShot(0, self._build_tabs)
+        QTimer.singleShot(0, self._rebuild_translated_pages)
 
-    def _about_lang_value(self) -> str:
-        try:
-            return self.lang_combo.currentData() or get_language()
-        except RuntimeError:
-            return get_language()
+    def _rebuild_translated_pages(self) -> None:
+        # Preserve the unsubmitted identity code only in the form while its widgets are replaced.
+        anchor = self.binding_anchor_edit.text()
+        self._build_tabs()
+        self.binding_anchor_edit.setText(anchor)
+        if self.search_box.text():
+            self._on_search(self.search_box.text())
 
     def _binding_room_changed(self, value: str) -> None:
         self._binding_room_draft = value.strip()

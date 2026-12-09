@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>B站游戏主播专属弹幕姬 | BiliBili Gaming HUD Overlay</title>
+  <title data-i18n-ja="bilibili ゲーム配信用コメント HUD | BiliBili Gaming HUD Overlay">B站游戏主播专属弹幕姬 | BiliBili Gaming HUD Overlay</title>
   <link href="utilities.css" rel="stylesheet" />
   <style>
     /* ==========================================================================
@@ -622,8 +622,8 @@
 
   <!-- Pure Mode Interactive Exit Pill (Only appears on hover in top-right if user clicked Pure Mode) -->
   <div id="pure-exit-pill" class="fixed top-2 right-2 z-50 items-center gap-2 bg-slate-900/90 border border-cyan-400/50 px-3 py-1.5 rounded-lg shadow-2xl text-xs text-cyan-200 backdrop-blur">
-    <span>OBS / 客户端纯净模式</span>
-    <button onclick="setPureMode(false)" class="px-2 py-0.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black cursor-pointer transition">
+    <span data-i18n-ja="OBS / クリーンモード">OBS / 客户端纯净模式</span>
+    <button onclick="setPureMode(false)" class="px-2 py-0.5 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black cursor-pointer transition" data-i18n-ja="操作パネルに戻る">
       返回工作台
     </button>
   </div>
@@ -640,24 +640,24 @@
       <div class="flex items-center gap-3">
         <div class="flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#00F0FF] animate-pulse"></span>
-          <span class="text-sm font-black tracking-wide text-white">B站游戏弹幕姬</span>
+          <span class="text-sm font-black tracking-wide text-white" data-i18n-ja="bilibili ゲーム配信 HUD">B站游戏弹幕姬</span>
           <span class="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-mono">HUD ENGINE v3.0</span>
         </div>
 
         <!-- Quick Background Pills -->
         <div class="hidden md:flex items-center bg-slate-800/90 p-0.5 rounded-lg border border-slate-700 text-[11px]">
-          <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 cursor-pointer">动态游戏模拟</button>
-          <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">OBS 透明棋盘</button>
-          <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">纯黑</button>
-          <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer">绿幕</button>
+          <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn px-2.5 py-1 rounded-md font-bold transition bg-cyan-500 text-slate-950 cursor-pointer" data-i18n-ja="ゲーム風アニメーション">动态游戏模拟</button>
+          <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer" data-i18n-ja="OBS 透過プレビュー">OBS 透明棋盘</button>
+          <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer" data-i18n-ja="黒一色">纯黑</button>
+          <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn px-2.5 py-1 rounded-md font-medium transition text-slate-300 hover:text-white cursor-pointer" data-i18n-ja="グリーンバック">绿幕</button>
         </div>
       </div>
 
       <div class="flex items-center gap-2">
-        <button onclick="setPureMode(true, true)" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 text-xs font-black shadow-lg shadow-cyan-500/20 cursor-pointer transition">
+        <button onclick="setPureMode(true, true)" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 text-xs font-black shadow-lg shadow-cyan-500/20 cursor-pointer transition" data-i18n-ja="クリーンモードにする">
           进入纯净模式
         </button>
-        <button id="sidebar-open-btn" onclick="toggleSidebar(true)" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold cursor-pointer transition">
+        <button id="sidebar-open-btn" onclick="toggleSidebar(true)" class="hidden px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-cyan-300 text-xs font-bold cursor-pointer transition" data-i18n-ja="◀ パネルを開く">
           ◀ 展开工作台
         </button>
       </div>
@@ -678,13 +678,13 @@
             <div class="flex items-center gap-2 min-w-0">
               <span id="hud-live-badge" class="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/55 text-[10px] font-black tracking-wider text-rose-400 shrink-0" style="font-family: var(--dm-font-hud);">
                 <span id="hud-live-dot" class="w-1.5 h-1.5 rounded-full bg-rose-500 "></span>
-                <span id="hud-live-text">直播状态未知</span>
+                <span id="hud-live-text"></span>
               </span>
 
               <!-- Connection LED -->
               <span id="hud-conn-pill" class="inline-flex items-center gap-1 text-[10px] font-bold tracking-wider text-cyan-300 truncate" style="font-family: var(--dm-font-hud);">
                 <span id="hud-conn-dot" class="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0"></span>
-                <span id="hud-conn-label">等待连接</span>
+                <span id="hud-conn-label"></span>
               </span>
             </div>
 
@@ -694,7 +694,7 @@
               
 
               <!-- DPM + Mini Energy Bar -->
-              <div class="flex items-center gap-1.5 text-amber-300" title="实时弹幕速率 (条/分)">
+              <div class="flex items-center gap-1.5 text-amber-300" title="实时弹幕速率 (条/分)" data-i18n-ja-title="直近 1 分のコメント数">
                 <svg class="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 20 20">
                   <path d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z"/>
                 </svg>
@@ -725,7 +725,6 @@
             </svg>
           </span>
           <div id="enter-content" class="truncate text-slate-200 hud-legible flex-1 text-[11.5px]">
-            等待弹幕…
           </div>
         </div>
 
@@ -743,17 +742,17 @@
         <svg class="w-4 h-4 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
         </svg>
-        <span class="text-sm font-black text-white">主播与开发者工作台</span>
+        <span class="text-sm font-black text-white" data-i18n-ja="配信者・開発者パネル">主播与开发者工作台</span>
       </div>
-      <button onclick="toggleSidebar(false)" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-800 cursor-pointer transition">
+      <button onclick="toggleSidebar(false)" class="text-xs text-slate-400 hover:text-white px-2 py-1 rounded hover:bg-slate-800 cursor-pointer transition" data-i18n-ja="閉じる ▶">
         收起 ▶
       </button>
     </div>
 
     <!-- 3 Tabs Navigation -->
     <nav class="grid grid-cols-2 border-b border-slate-800 bg-slate-950/60 text-xs font-bold shrink-0">
-      <button onclick="switchTab('appearance')" data-tab="appearance" class="wb-tab py-2.5 text-cyan-400 border-b-2 border-cyan-400 bg-slate-900/80 cursor-pointer transition">外观与参数</button>
-      <button onclick="switchTab('protocol')" data-tab="protocol" class="wb-tab py-2.5 text-slate-400 border-b-2 border-transparent hover:text-slate-200 cursor-pointer transition">连接状态</button>
+      <button onclick="switchTab('appearance')" data-tab="appearance" class="wb-tab py-2.5 text-cyan-400 border-b-2 border-cyan-400 bg-slate-900/80 cursor-pointer transition" data-i18n-ja="外観と表示設定">外观与参数</button>
+      <button onclick="switchTab('protocol')" data-tab="protocol" class="wb-tab py-2.5 text-slate-400 border-b-2 border-transparent hover:text-slate-200 cursor-pointer transition" data-i18n-ja="接続状態">连接状态</button>
     </nav>
 
     <!-- Tab Contents Container -->
@@ -765,21 +764,21 @@
       <div id="tab-appearance" class="wb-panel space-y-5">
         <!-- Theme Picker -->
         <div>
-          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">游戏 HUD 主题</label>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]" data-i18n-ja="ゲーム HUD テーマ">游戏 HUD 主题</label>
           <div class="grid grid-cols-3 gap-2">
             <button onclick="BiliDanmaku.setTheme('cyber')" data-theme-card="cyber" class="theme-card p-2.5 rounded-xl border-2 border-cyan-400 bg-cyan-950/40 text-left cursor-pointer transition">
               <div class="h-1.5 w-full rounded-full bg-gradient-to-r from-[#00F0FF] via-[#FF2A85] to-[#FFB800] mb-1.5"></div>
-              <div class="font-black text-white text-[12px]">赛博战术</div>
+              <div class="font-black text-white text-[12px]" data-i18n-ja="サイバータクティクス">赛博战术</div>
               <div class="text-[10px] text-cyan-300/80 font-mono">cyber</div>
             </button>
             <button onclick="BiliDanmaku.setTheme('fantasy')" data-theme-card="fantasy" class="theme-card p-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:border-amber-500/60 text-left cursor-pointer transition">
               <div class="h-1.5 w-full rounded-full bg-gradient-to-r from-[#E2B75B] to-[#D93829] mb-1.5"></div>
-              <div class="font-black text-white text-[12px]">暗黑史诗</div>
+              <div class="font-black text-white text-[12px]" data-i18n-ja="ダークファンタジー">暗黑史诗</div>
               <div class="text-[10px] text-amber-300/80 font-mono">fantasy</div>
             </button>
             <button onclick="BiliDanmaku.setTheme('pixel')" data-theme-card="pixel" class="theme-card p-2.5 rounded-xl border border-slate-700 bg-slate-800/50 hover:border-blue-400/60 text-left cursor-pointer transition">
               <div class="h-1.5 w-full bg-gradient-to-r from-sky-400 via-yellow-400 to-rose-500 mb-1.5"></div>
-              <div class="font-black text-white text-[12px]">像素街机</div>
+              <div class="font-black text-white text-[12px]" data-i18n-ja="ピクセルアーケード">像素街机</div>
               <div class="text-[10px] text-sky-300/80 font-mono">pixel</div>
             </button>
           </div>
@@ -787,69 +786,69 @@
 
         <!-- Stage Background (Mobile & Quick Access) -->
         <div>
-          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">预览舞台背景</label>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]" data-i18n-ja="プレビュー背景">预览舞台背景</label>
           <div class="grid grid-cols-4 gap-1.5">
-            <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold cursor-pointer transition">游戏画面</button>
-            <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">透明棋盘</button>
-            <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">纯黑</button>
-            <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition">绿幕</button>
+            <button onclick="setStageBg('game')" data-bg="game" class="stage-bg-btn py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold cursor-pointer transition" data-i18n-ja="ゲーム画面">游戏画面</button>
+            <button onclick="setStageBg('checker')" data-bg="checker" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition" data-i18n-ja="透過プレビュー">透明棋盘</button>
+            <button onclick="setStageBg('black')" data-bg="black" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition" data-i18n-ja="黒一色">纯黑</button>
+            <button onclick="setStageBg('chroma')" data-bg="chroma" class="stage-bg-btn py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer transition" data-i18n-ja="グリーンバック">绿幕</button>
           </div>
         </div>
 
         <!-- Container Alignment -->
         <div>
-          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]">容器对齐方式 (align)</label>
+          <label class="block text-slate-400 font-bold mb-2 uppercase tracking-wider text-[11px]" data-i18n-ja="HUD の配置 (align)">容器对齐方式 (align)</label>
           <div class="grid grid-cols-3 gap-1.5">
-            <button onclick="BiliDanmaku.setConfig({ align: 'left' })" data-align="left" class="align-btn py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-bold cursor-pointer">靠左 (left)</button>
-            <button onclick="BiliDanmaku.setConfig({ align: 'right' })" data-align="right" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer">靠右 (right)</button>
-            <button onclick="BiliDanmaku.setConfig({ align: 'full' })" data-align="full" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer">自适应全宽</button>
+            <button onclick="BiliDanmaku.setConfig({ align: 'left' })" data-align="left" class="align-btn py-1.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-bold cursor-pointer" data-i18n-ja="左寄せ (left)">靠左 (left)</button>
+            <button onclick="BiliDanmaku.setConfig({ align: 'right' })" data-align="right" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer" data-i18n-ja="右寄せ (right)">靠右 (right)</button>
+            <button onclick="BiliDanmaku.setConfig({ align: 'full' })" data-align="full" class="align-btn py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer" data-i18n-ja="幅いっぱい">自适应全宽</button>
           </div>
         </div>
 
         <!-- Numeric Sliders -->
         <div class="space-y-3 pt-2 border-t border-slate-800">
           <div>
-            <div class="flex justify-between mb-1"><span class="text-slate-300">容器宽度 (width)</span><span id="lbl-width" class="text-cyan-400 font-mono">430px</span></div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300" data-i18n-ja="HUD の幅 (width)">容器宽度 (width)</span><span id="lbl-width" class="text-cyan-400 font-mono">430px</span></div>
             <input id="inp-width" type="range" min="300" max="640" value="430" oninput="BiliDanmaku.setConfig({ width: Number(this.value) })" class="w-full accent-cyan-400 cursor-pointer" />
           </div>
           <div>
-            <div class="flex justify-between mb-1"><span class="text-slate-300">背景透明度 (opacity)</span><span id="lbl-opacity" class="text-cyan-400 font-mono">84%</span></div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300" data-i18n-ja="背景の不透明度 (opacity)">背景透明度 (opacity)</span><span id="lbl-opacity" class="text-cyan-400 font-mono">84%</span></div>
             <input id="inp-opacity" type="range" min="25" max="100" value="84" oninput="BiliDanmaku.setConfig({ opacity: Number(this.value) / 100 })" class="w-full accent-cyan-400 cursor-pointer" />
           </div>
           <div>
-            <div class="flex justify-between mb-1"><span class="text-slate-300">字号缩放 (scale)</span><span id="lbl-scale" class="text-cyan-400 font-mono">1.00x</span></div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300" data-i18n-ja="文字の拡大率 (scale)">字号缩放 (scale)</span><span id="lbl-scale" class="text-cyan-400 font-mono">1.00x</span></div>
             <input id="inp-scale" type="range" min="80" max="140" step="5" value="100" oninput="BiliDanmaku.setConfig({ scale: Number(this.value) / 100 })" class="w-full accent-cyan-400 cursor-pointer" />
           </div>
           <div>
-            <div class="flex justify-between mb-1"><span class="text-slate-300">最大保留条数 (max)</span><span id="lbl-max" class="text-cyan-400 font-mono">40 条</span></div>
+            <div class="flex justify-between mb-1"><span class="text-slate-300" data-i18n-ja="最大表示件数 (max)">最大保留条数 (max)</span><span id="lbl-max" class="text-cyan-400 font-mono"></span></div>
             <input id="inp-max" type="range" min="15" max="80" step="5" value="40" oninput="BiliDanmaku.setConfig({ max: Number(this.value) })" class="w-full accent-cyan-400 cursor-pointer" />
           </div>
         </div>
 
         <!-- Display Toggles -->
         <div class="space-y-2 pt-2 border-t border-slate-800">
-          <label class="block text-slate-400 font-bold uppercase tracking-wider text-[11px]">组件显示开关</label>
+          <label class="block text-slate-400 font-bold uppercase tracking-wider text-[11px]" data-i18n-ja="表示項目">组件显示开关</label>
           <div class="grid grid-cols-2 gap-2">
             <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
               <input id="chk-header" type="checkbox" checked onchange="BiliDanmaku.setConfig({ header: this.checked })" class="accent-cyan-400" />
-              <span>顶部 HUD 状态栏</span>
+              <span data-i18n-ja="上部の HUD ステータスバー">顶部 HUD 状态栏</span>
             </label>
             <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
               <input id="chk-avatar" type="checkbox" checked onchange="BiliDanmaku.setConfig({ avatar: this.checked })" class="accent-cyan-400" />
-              <span>显示用户头像</span>
+              <span data-i18n-ja="ユーザーのアイコン">显示用户头像</span>
             </label>
             <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
               <input id="chk-medal" type="checkbox" checked onchange="BiliDanmaku.setConfig({ medal: this.checked })" class="accent-cyan-400" />
-              <span>显示粉丝勋章</span>
+              <span data-i18n-ja="ファンバッジ">显示粉丝勋章</span>
             </label>
             <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
               <input id="chk-enter" type="checkbox" checked onchange="BiliDanmaku.setConfig({ enter: this.checked })" class="accent-cyan-400" />
-              <span>底部入场提示条</span>
+              <span data-i18n-ja="下部の入室通知">底部入场提示条</span>
             </label>
             <label class="col-span-2 flex items-center justify-between p-2 rounded-lg bg-slate-800/60 border border-slate-700/60 cursor-pointer">
               <span class="flex items-center gap-2">
                 <input id="chk-sound" type="checkbox" onchange="BiliDanmaku.setConfig({ sound: this.checked })" class="accent-amber-400" />
-                <span>轻量科幻音效 (礼物 / SC / 上舰)</span>
+                <span data-i18n-ja="SF 効果音（ギフト・SC・艦隊加入）">轻量科幻音效 (礼物 / SC / 上舰)</span>
               </span>
               <span class="text-[10px] text-amber-300 font-mono">WebAudio</span>
             </label>
@@ -859,11 +858,11 @@
 
       </div>
       <div id="tab-protocol" class="wb-panel hidden space-y-3">
-        <h2 class="text-sm font-black text-white">DMJ 接收状态</h2>
+        <h2 class="text-sm font-black text-white" data-i18n-ja="DMJ の受信状態">DMJ 接收状态</h2>
         <dl id="hud-source-info" class="space-y-3 rounded-lg border border-slate-700 bg-slate-800/60 p-3">
-          <div><dt class="text-slate-400">连接</dt><dd id="source-state">等待连接</dd></div>
-          <div><dt class="text-slate-400">场次</dt><dd id="source-scene">—</dd></div>
-          <div><dt class="text-slate-400">最近事件</dt><dd id="source-event">—</dd></div>
+          <div><dt class="text-slate-400" data-i18n-ja="接続">连接</dt><dd id="source-state"></dd></div>
+          <div><dt class="text-slate-400" data-i18n-ja="セッション">场次</dt><dd id="source-scene">—</dd></div>
+          <div><dt class="text-slate-400" data-i18n-ja="直近のイベント">最近事件</dt><dd id="source-event">—</dd></div>
         </dl>
       </div>
     </div>

@@ -58,7 +58,8 @@ class Page:
 
 
 class PackagedWindows:
-    def __init__(self, executable, preset, *, landscape=False, plain_background=False):
+    def __init__(self, executable, preset, *, language="zh", landscape=False, plain_background=False):
+        self.language = language
         self.landscape = landscape
         self.plain_background = plain_background
         self.executable = Path(executable).resolve(strict=True)
@@ -72,7 +73,8 @@ class PackagedWindows:
             user_data = Path(self.temp.name) / "userdata"
             user_data.mkdir()
             self.log = user_data / "app.log"
-            config = {"appearance": {"stream_window": True}, "ui": {"page_preset": self.preset},
+            config = {"appearance": {"stream_window": True},
+                      "ui": {"page_preset": self.preset, "language": self.language},
                       "behavior": {"hotkeys_enabled": False, "tray_enabled": False},
                       "feed": {"url": "ws://127.0.0.1/dmj/v1/events", "token": "", "binding_room": ""}}
             if self.landscape:

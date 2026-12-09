@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>游戏风弹幕姬</title>
-<meta name="description" content="Claude 游戏风弹幕姬，支持赛博 HUD、像素街机和战术终端三种外观。">
+<title data-i18n-ja="ゲーム風コメント HUD">游戏风弹幕姬</title>
+<meta name="description" content="Claude 游戏风弹幕姬，支持赛博 HUD、像素街机和战术终端三种外观。" data-i18n-ja-content="サイバー HUD、ピクセルアーケード、タクティカル端末から選べるゲーム風コメント表示。">
 <script>
 window.HUD_CONFIG = {
   theme: 'cyber',     // 主题：cyber 赛博HUD ｜ arcade 像素街机 ｜ tactical 战术终端
@@ -437,11 +437,11 @@ html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(
 
 <div class="app">
 <header class="top">
-<h1>游戏风弹幕姬</h1>
-<p id="pageCaption">直播间消息与支援事件</p>
+<h1 data-i18n-ja="ゲーム風コメント HUD">游戏风弹幕姬</h1>
+<p id="pageCaption" data-i18n-ja="配信コメントと応援イベント">直播间消息与支援事件</p>
 </header>
 
-<section class="stage" id="stage" data-bg="night" aria-label="直播画面预览">
+<section class="stage" id="stage" data-bg="night" aria-label="直播画面预览" data-i18n-ja-aria-label="配信画面のプレビュー">
 <div class="scene" aria-hidden="true">
 <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
 <defs>
@@ -472,14 +472,14 @@ html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(
 </svg>
 </div>
 <div class="ghud" aria-hidden="true"><i class="xh"></i><div class="hpb"><b>HP</b><span><i></i></span><em>30<small> / 120</small></em></div></div>
-<span class="smp">示意游戏画面</span>
+<span class="smp" data-i18n-ja="ゲーム画面のサンプル">示意游戏画面</span>
 
 <main class="hud t-cyber" id="hud">
 <header class="hh">
 <div class="hh-r">
-<span class="hh-live" data-upstream="waiting"><i></i><em id="hostState">待连接</em><em data-live-label></em></span>
-<span class="hh-ti"><b data-k="title">COMBAT FEED</b><small data-k="sub">战斗频道</small></span>
-<span class="hh-st"><span class="hh-s lk" id="sLike" title="最近十秒点赞" hidden><b></b><small>点赞</small></span><span class="hh-s"><b id="sApm">0</b><small data-k="apm">APM</small></span><span class="hh-s"><b id="sPly">0</b><small data-k="ply">玩家</small></span></span>
+<span class="hh-live" data-upstream="waiting"><i></i><em id="hostState"></em><em data-live-label></em></span>
+<span class="hh-ti"><b data-k="title">COMBAT FEED</b><small data-k="sub"></small></span>
+<span class="hh-st"><span class="hh-s lk" id="sLike" title="最近十秒点赞" data-i18n-ja-title="直近 10 秒のいいね" hidden><b></b><small data-i18n-ja="いいね">点赞</small></span><span class="hh-s"><b id="sApm">0</b><small data-k="apm">APM</small></span><span class="hh-s"><b id="sPly">0</b><small data-k="ply"></small></span></span>
 </div>
 <div class="hh-x"><span class="hh-lv"><small data-k="lv">LV</small><b id="sLv">1</b></span><span class="hh-bar"><i id="sBar"></i></span><span class="hh-xp" id="sXp">0/100</span></div>
 <b class="hh-up" id="sUp" data-k="lvup">LEVEL UP</b>
@@ -489,47 +489,47 @@ html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(
 </main>
 </section>
 
-<aside class="panel" aria-label="设置">
+<aside class="panel" aria-label="设置" data-i18n-ja-aria-label="設定">
 <div class="sec">
-<h2>主题</h2>
-<div class="thm" role="radiogroup" aria-label="主题">
-<label><input type="radio" name="theme" value="cyber" id="th-cyber"><span class="tc"><i class="sw sw-cyber"></i><b>赛博 HUD</b><small>科幻射击，霓虹玻璃面板</small></span></label>
-<label><input type="radio" name="theme" value="arcade" id="th-arcade"><span class="tc"><i class="sw sw-arcade"></i><b>像素街机</b><small>8-bit 复古，像素描边</small></span></label>
-<label><input type="radio" name="theme" value="tactical" id="th-tactical"><span class="tc"><i class="sw sw-tactical"></i><b>战术终端</b><small>FPS 战术风，击杀信息栏</small></span></label>
+<h2 data-i18n-ja="テーマ">主题</h2>
+<div class="thm" role="radiogroup" aria-label="主题" data-i18n-ja-aria-label="テーマ">
+<label><input type="radio" name="theme" value="cyber" id="th-cyber"><span class="tc"><i class="sw sw-cyber"></i><b data-i18n-ja="サイバー HUD">赛博 HUD</b><small data-i18n-ja="SF シューティング風のネオンパネル">科幻射击，霓虹玻璃面板</small></span></label>
+<label><input type="radio" name="theme" value="arcade" id="th-arcade"><span class="tc"><i class="sw sw-arcade"></i><b data-i18n-ja="ピクセルアーケード">像素街机</b><small data-i18n-ja="8 ビット風のドット絵フレーム">8-bit 复古，像素描边</small></span></label>
+<label><input type="radio" name="theme" value="tactical" id="th-tactical"><span class="tc"><i class="sw sw-tactical"></i><b data-i18n-ja="タクティカル端末">战术终端</b><small data-i18n-ja="FPS 風のキルログ表示">FPS 战术风，击杀信息栏</small></span></label>
 </div>
 </div>
 
-<div class="sec"><h2>弹幕通讯</h2><button class="btn" id="clrBtn" type="button">清屏</button></div>
+<div class="sec"><h2 data-i18n-ja="コメント">弹幕通讯</h2><button class="btn" id="clrBtn" type="button" data-i18n-ja="画面を消去">清屏</button></div>
 <div class="sec">
-<h2>显示</h2>
-<div class="rng"><label for="o-scale">字号</label><input type="range" id="o-scale" min="80" max="160" step="5"><output id="v-scale" for="o-scale">100%</output></div>
-<div class="rng"><label for="o-op">背景浓度</label><input type="range" id="o-op" min="0" max="100" step="5"><output id="v-op" for="o-op">80%</output></div>
-<p class="sub">消息停留</p>
-<div class="seg" role="radiogroup" aria-label="消息停留">
-<label><input type="radio" name="life" value="0" id="lf-0"><span>一直保留</span></label>
-<label><input type="radio" name="life" value="30" id="lf-30"><span>30 秒</span></label>
-<label><input type="radio" name="life" value="60" id="lf-60"><span>60 秒</span></label>
-<label><input type="radio" name="life" value="120" id="lf-120"><span>2 分钟</span></label>
+<h2 data-i18n-ja="表示">显示</h2>
+<div class="rng"><label for="o-scale" data-i18n-ja="文字サイズ">字号</label><input type="range" id="o-scale" min="80" max="160" step="5"><output id="v-scale" for="o-scale">100%</output></div>
+<div class="rng"><label for="o-op" data-i18n-ja="背景の不透明度">背景浓度</label><input type="range" id="o-op" min="0" max="100" step="5"><output id="v-op" for="o-op">80%</output></div>
+<p class="sub" data-i18n-ja="メッセージの表示時間">消息停留</p>
+<div class="seg" role="radiogroup" aria-label="消息停留" data-i18n-ja-aria-label="メッセージの表示時間">
+<label><input type="radio" name="life" value="0" id="lf-0"><span data-i18n-ja="常に表示">一直保留</span></label>
+<label><input type="radio" name="life" value="30" id="lf-30"><span data-i18n-ja="30 秒">30 秒</span></label>
+<label><input type="radio" name="life" value="60" id="lf-60"><span data-i18n-ja="60 秒">60 秒</span></label>
+<label><input type="radio" name="life" value="120" id="lf-120"><span data-i18n-ja="2 分">2 分钟</span></label>
 </div>
 <div class="chips">
-<label><input type="checkbox" id="o-header"><span>状态栏</span></label>
-<label><input type="checkbox" id="o-exp"><span>HUD 互动经验</span></label>
-<label><input type="checkbox" id="o-buffs"><span>SC 栏</span></label>
-<label><input type="checkbox" id="o-avatar"><span>头像</span></label>
-<label><input type="checkbox" id="o-medal"><span>勋章</span></label>
-<label><input type="checkbox" id="o-level"><span>等级</span></label>
-<label><input type="checkbox" id="o-enter"><span>进场</span></label>
-<label><input type="checkbox" id="o-like"><span>点赞</span></label>
+<label><input type="checkbox" id="o-header"><span data-i18n-ja="ステータスバー">状态栏</span></label>
+<label><input type="checkbox" id="o-exp"><span data-i18n-ja="交流経験値">HUD 互动经验</span></label>
+<label><input type="checkbox" id="o-buffs"><span data-i18n-ja="SC 表示欄">SC 栏</span></label>
+<label><input type="checkbox" id="o-avatar"><span data-i18n-ja="アイコン">头像</span></label>
+<label><input type="checkbox" id="o-medal"><span data-i18n-ja="ファンバッジ">勋章</span></label>
+<label><input type="checkbox" id="o-level"><span data-i18n-ja="レベル">等级</span></label>
+<label><input type="checkbox" id="o-enter"><span data-i18n-ja="入室">进场</span></label>
+<label><input type="checkbox" id="o-like"><span data-i18n-ja="いいね">点赞</span></label>
 </div>
 </div>
 
 <div class="sec">
-<h2>预览背景</h2>
-<div class="seg" role="radiogroup" aria-label="预览背景">
-<label><input type="radio" name="bg" value="night" id="bg-night"><span>夜战</span></label>
-<label><input type="radio" name="bg" value="day" id="bg-day"><span>白昼</span></label>
-<label><input type="radio" name="bg" value="clear" id="bg-clear"><span>透明</span></label>
-<label><input type="radio" name="bg" value="green" id="bg-green"><span>绿幕</span></label>
+<h2 data-i18n-ja="プレビュー背景">预览背景</h2>
+<div class="seg" role="radiogroup" aria-label="预览背景" data-i18n-ja-aria-label="プレビュー背景">
+<label><input type="radio" name="bg" value="night" id="bg-night"><span data-i18n-ja="夜戦">夜战</span></label>
+<label><input type="radio" name="bg" value="day" id="bg-day"><span data-i18n-ja="昼間">白昼</span></label>
+<label><input type="radio" name="bg" value="clear" id="bg-clear"><span data-i18n-ja="透明">透明</span></label>
+<label><input type="radio" name="bg" value="green" id="bg-green"><span data-i18n-ja="グリーンバック">绿幕</span></label>
 </div>
 </div>
 
@@ -563,10 +563,11 @@ html:is([data-dmj-event-motion="light"],[data-dmj-event-motion="off"]) .hud :is(
 const hud = $('#hud'), feed = $('#feed'), fw = $('#fw'), bfs = $('#buffs');
 let sections;
 
+const ui = (zh, ja) => window.MilkyLocale?.t(zh, ja) ?? zh;
 const LB = {
-  cyber: {live:'LIVE', title:'COMBAT FEED', sub:'战斗频道', apm:'APM', ply:'参与昵称', lv:'LV', lvup:'LEVEL UP', quest:'QUEST · 醒目留言', ach:'ACHIEVEMENT UNLOCKED', achCn:'成就解锁', drop:'LEGENDARY DROP'},
-  arcade: {live:'1P', title:'ARCADE CHAT', sub:'弹幕街机', apm:'APM', ply:'参与昵称', lv:'STAGE', lvup:'STAGE CLEAR!', quest:'QUEST! 醒目留言', ach:'1UP! EXTRA LIFE', achCn:'加入舰队', drop:'BONUS!!'},
-  tactical: {live:'REC', title:'COMMS LINK', sub:'战术通讯', apm:'APM', ply:'参与昵称', lv:'RANK', lvup:'RANK UP', quest:'BOUNTY · 醒目留言', ach:'SQUAD REINFORCED', achCn:'增援抵达', drop:'AIRDROP INBOUND'}
+  cyber: {live:'LIVE', title:'COMBAT FEED', sub:ui('战斗频道', '戦闘チャンネル'), apm:'APM', ply:ui('参与昵称', '参加者'), lv:'LV', lvup:'LEVEL UP', quest:ui('QUEST · 醒目留言', 'QUEST · スーパーチャット'), ach:'ACHIEVEMENT UNLOCKED', achCn:ui('成就解锁', '実績解除'), drop:'LEGENDARY DROP'},
+  arcade: {live:'1P', title:'ARCADE CHAT', sub:ui('弹幕街机', 'コメントアーケード'), apm:'APM', ply:ui('参与昵称', '参加者'), lv:'STAGE', lvup:'STAGE CLEAR!', quest:ui('QUEST! 醒目留言', 'QUEST! スーパーチャット'), ach:'1UP! EXTRA LIFE', achCn:ui('加入舰队', '艦隊加入'), drop:'BONUS!!'},
+  tactical: {live:'REC', title:'COMMS LINK', sub:ui('战术通讯', '戦術通信'), apm:'APM', ply:ui('参与昵称', '参加者'), lv:'RANK', lvup:'RANK UP', quest:ui('BOUNTY · 醒目留言', 'BOUNTY · スーパーチャット'), ach:'SQUAD REINFORCED', achCn:ui('增援抵达', '増援到着'), drop:'AIRDROP INBOUND'}
 };
 const lb = k => (LB[C.theme] || LB.cyber)[k];
 
@@ -591,20 +592,20 @@ function identicon(name){
   IC.set(name, s);
   return s;
 }
-const RN = ['普通','优秀','稀有','史诗','传说','神话'];
+const RN = [ui('普通', 'ノーマル'),ui('优秀', 'アンコモン'),ui('稀有', 'レア'),ui('史诗', 'エピック'),ui('传说', 'レジェンド'),ui('神话', 'ミシック')];
 const RE = ['COMMON','UNCOMMON','RARE','EPIC','LEGENDARY','MYTHIC'];
-const GN = {1:'总督', 2:'提督', 3:'舰长'};
+const GN = {1:ui('总督', '総督'), 2:'提督', 3:ui('舰长', '艦長')};
 const GT = {1:4, 2:3, 3:2};
 const tGift = (v, gold) => !gold || v <= 0 ? 0 : v < 10 ? 1 : v < 100 ? 2 : v < 1000 ? 3 : v < 5000 ? 4 : 5;
 const tSC = p => p < 100 ? 2 : p < 500 ? 3 : p < 1000 ? 4 : 5;
 const gNum = g => [1, 2, 3].indexOf(+g) >= 0 ? +g : 0;
 const av = u => !u.uname && !u.face ? '' : `<span class="av">${u.uname ? identicon(u.uname) : ''}${u.face ? `<img src="${esc(u.face)}" alt="" referrerpolicy="no-referrer">` : ''}</span>`;
-const tags = u => (u.host ? '<span class="tg tg-h">主播</span>' : '') + (u.admin ? '<span class="tg">GM</span>' : '');
+const tags = u => (u.host ? `<span class="tg tg-h">${ui('主播', '配信者')}</span>` : '') + (u.admin ? '<span class="tg">GM</span>' : '');
 const gic = g => g ? ico('k' + g, 'gi') : '';
 const gcls = g => g ? ` g${g} r${GT[g]}` : '';
 const mk = (cls, html) => { const li = document.createElement('li'); li.className = 'm ' + cls; li.innerHTML = html; return li; };
 function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
-  const yuan = n => Number.isFinite(n) ? '¥' + n.toLocaleString('zh-CN',{maximumFractionDigits:3}) : '';
+  const yuan = n => Number.isFinite(n) ? ui('¥','CN¥') + n.toLocaleString(ui('zh-CN','ja-JP'),{maximumFractionDigits:3}) : '';
   const rows = new Map();
   const BF = new Map();
   const S = {apm:[],users:new Set(),lv:1,xp:0};
@@ -634,20 +635,20 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     return `<span class="md${level > 5 ? ' mt' + Math.min(5, (level-1)/5|0) : ''}"><i>${esc(m.name)}</i>${level ? '<b>'+level+'</b>':''}</span>`;
   }
   const caption = e => e.translation && e.translation !== e.text ? `<small class="dmj-subtitle">${esc(e.translation)}</small>` : '';
-  const inlineText = e => `${txt(e.text)}${e.emoticon ? `<img class="emt" src="${esc(e.emoticon)}" alt="表情" referrerpolicy="no-referrer">` : ''}`;
+  const inlineText = e => `${txt(e.text)}${e.emoticon ? `<img class="emt" src="${esc(e.emoticon)}" alt="${ui('表情', 'スタンプ')}" referrerpolicy="no-referrer">` : ''}`;
   function rDanmu(m) {
     const e=fields(m), g=e.guard;
-    const meta = e.mirror ? '<span class="tg">跨房</span>' : `${tags(e)}${gic(g)}${medal(e.medal)}${+e.ul ? `<span class="lv">LV${+e.ul}</span>` : ''}<span class="nm">${esc(e.uname)}</span>${e.uname?'<span class="co">：</span>':''}`;
+    const meta = e.mirror ? `<span class="tg">${ui('跨房','他ルーム')}</span>` : `${tags(e)}${gic(g)}${medal(e.medal)}${+e.ul ? `<span class="lv">LV${+e.ul}</span>` : ''}<span class="nm">${esc(e.uname)}</span>${e.uname?'<span class="co">：</span>':''}`;
     return mk('dm'+gcls(g),`<div class="mi">${e.mirror?'':av(e)}<p class="tx">${meta}<span class="ct">${inlineText(e)}</span>${caption(e)}</p></div>`);
   }
   function rGift(m) {
     const e=fields(m), d=m.data || {};
     const paid=m.paidGift;
     const t=tGift(m.amount,paid && Number.isFinite(m.amount));
-    const value=(paid || m.blindGift) && Number.isFinite(m.amount) ? '道具价值 '+yuan(m.amount) : '';
-    const blind=m.blindGift ? '盲盒 · ' : '';
+    const value=(paid || m.blindGift) && Number.isFinite(m.amount) ? ui('道具价值 ', 'アイテム価値 ')+yuan(m.amount) : '';
+    const blind=m.blindGift ? ui('盲盒 · ', 'ブラインドギフト · ') : '';
     const icon=asset(m.giftIcon);
-    const name=m.giftName || '礼物';
+    const name=m.giftName || ui('礼物', 'ギフト');
     const comboId=d.comboId;
     const hasId=typeof comboId==='string' ? comboId.trim()!=='' && comboId!=='0' : Number.isSafeInteger(comboId) && comboId>0;
     const rawCount=d.comboCount;
@@ -655,10 +656,10 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
       Number.isSafeInteger(rawCount) && rawCount>0 ? String(rawCount) : '';
     const combo=hasId && count!=='';
     const hit=combo && m.comboUpdate && !m.quiet && !m.replay && !m.history ? ' hit' : '';
-    const qty=combo ? `<div class="cb${hit}"><small>连击累计</small><b>${esc(count)}</b></div>` :
+    const qty=combo ? `<div class="cb${hit}"><small>${ui('连击累计', '累計コンボ')}</small><b>${esc(count)}</b></div>` :
       m.count!=null ? `<div class="cb"><b>×${esc(m.count)}</b></div>` : '';
     const batch=combo && m.count!=null ? ' ×'+esc(m.count) : '';
-    const node=mk('gf r'+t+(combo?' combo':''),`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="礼物">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span><span class="pr">${value}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">投喂</span> <b class="gn">${blind}${esc(name)}</b>${batch}</p></div>${qty}</div>`);
+    const node=mk('gf r'+t+(combo?' combo':''),`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="${ui('礼物', 'ギフト')}">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span><span class="pr">${value}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">${ui('投喂', 'ギフト：')}</span> <b class="gn">${blind}${esc(name)}</b>${batch}</p></div>${qty}</div>`);
     return node;
   }
   function removeBuff(key) {
@@ -689,12 +690,12 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
   function rGuard(m) {
     const e=fields(m), g=e.guard, t=GT[g]||0, name=GN[g]||'大航海';
     const count=m.count!=null?' ×'+m.count+' '+m.guardUnit:'';
-    const node=mk('gd g'+g+' r'+t,`<div class="mi"><span class="emb">${ico(g?'k'+g:'j1')}</span><div class="gb"><div class="gt"><span class="rk" data-k="achCn">${lb('achCn')}</span><span class="pr">${g?RN[t]+' '+RE[t]+' ':''}${yuan(m.amount)}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">开通了</span> <b class="gn">${name}</b><span class="mo">${esc(count)}</span></p></div></div>`);
+    const node=mk('gd g'+g+' r'+t,`<div class="mi"><span class="emb">${ico(g?'k'+g:'j1')}</span><div class="gb"><div class="gt"><span class="rk" data-k="achCn">${lb('achCn')}</span><span class="pr">${g?RN[t]+' '+RE[t]+' ':''}${yuan(m.amount)}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">${ui('开通了', '加入：')}</span> <b class="gn">${name}</b><span class="mo">${esc(count)}</span></p></div></div>`);
     return node;
   }
   function rSys(m) {
     const e=fields(m);
-    const names={'room-enter':'进入直播间','live-start':'开播','live-end':'下播','interaction-end':'互动结束','platform-event':'平台事件'};
+    const names={'room-enter':ui('进入直播间', '入室'),'live-start':ui('开播', '配信開始'),'live-end':ui('下播', '配信終了'),'interaction-end':ui('互动结束', '交流終了'),'platform-event':ui('平台事件', 'プラットフォームイベント')};
     const k=m.type==='room-enter'?'en':'in';
     const desc=m.data.title || m.text || (m.type==='platform-event' ? m.platform?.cmd : '') || '';
     return mk('sy '+k+gcls(e.guard),`<div class="mi">${ico({en:'ic-in',in:'ic-sy'}[k],'sg')}${gic(e.guard)}<span class="nm">${esc(e.uname)}</span><span class="sv">${esc(names[m.type]||m.type)} ${esc(desc)}</span></div>`);
@@ -749,17 +750,17 @@ function drawXP(){
 const fmtN = n => n >= 10000 ? (n / 10000).toFixed(1) + '万' : String(n);
   function setStatus(frame) {
     if(frame && !frame.replay && Number.isFinite(frame.serverTime)) offset=frame.serverTime-Date.now();
-    const local = { no_token: '未配置令牌', connecting: '连接中', waiting_ready: '等待就绪', reconnecting: '正在重连', stopped: '已断开', error: '连接失败' }[frame?.transport];
+    const local = { no_token: ui('未配置令牌', 'トークン未設定'), connecting: ui('连接中', '接続中'), waiting_ready: ui('等待就绪', '準備待ち'), reconnecting: ui('正在重连', '再接続中'), stopped: ui('已断开', '切断'), error: ui('连接失败', '接続エラー') }[frame?.transport];
     const badge = $('.hh-live');
     const state = !frame || frame.transport || typeof frame.online !== 'boolean' ? 'waiting' : frame.online ? 'online' : 'offline';
     badge.dataset.upstream = state;
-    $('#hostState').textContent = local || {waiting:'待连接', online:'上游在线', offline:'上游离线'}[state];
+    $('#hostState').textContent = local || {waiting:ui('待连接', '接続待機中'), online:ui('上游在线', '上流オンライン'), offline:ui('上游离线', '上流オフライン')}[state];
     if (!frame || state !== 'online') setLive(null);
   }
   function setLive(live) {
     const badge=$('.hh-live');
     badge.dataset.live=live===null ? 'unknown' : live ? 'yes' : 'no';
-    badge.querySelector('[data-live-label]').textContent=live===null ? '' : live ? '直播中' : '已下播';
+    badge.querySelector('[data-live-label]').textContent=live===null ? '' : live ? ui('直播中', '配信中') : ui('已下播', '配信終了');
   }
   function showLikes() {
     let count=0;

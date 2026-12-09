@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "id": "claude",
   "name": "Claude · 游戏风弹幕姬",
+  "names": {"ja": "Claude · ゲーム風コメント HUD"},
   "entry": "index.html"
 }

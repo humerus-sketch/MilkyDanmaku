@@ -1,6 +1,8 @@
 
     'use strict';
 
+    const ui = (zh, ja) => window.MilkyLocale?.t(zh, ja) ?? zh;
+
     /* ========================================================================
        MODULE 1: CONFIGURATION, URL PARAMS & RUNTIME STATE
        ======================================================================== */
@@ -244,7 +246,7 @@
           glow: 'rgba(255, 42, 133, 0.35)',
           isVip: true,
           nameCls: 'text-rose-300 font-black',
-          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-rose-600 to-pink-500 text-white shadow">主播</span>`
+          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-rose-600 to-pink-500 text-white shadow">${ui('主播', '配信者')}</span>`
         };
       }
       if (evt.guardLevel === 1) {
@@ -253,7 +255,7 @@
           glow: 'rgba(239, 68, 68, 0.42)',
           isVip: true,
           nameCls: 'text-amber-300 font-black',
-          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-red-600 via-orange-500 to-amber-400 text-white shadow">总督</span>`
+          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-red-600 via-orange-500 to-amber-400 text-white shadow">${ui('总督', '総督')}</span>`
         };
       }
       if (evt.guardLevel === 2) {
@@ -271,7 +273,7 @@
           glow: 'rgba(56, 189, 248, 0.35)',
           isVip: true,
           nameCls: 'text-sky-300 font-bold',
-          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-sky-600 to-cyan-500 text-white shadow">舰长</span>`
+          badge: `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-black bg-gradient-to-r from-sky-600 to-cyan-500 text-white shadow">${ui('舰长', '艦長')}</span>`
         };
       }
       if (evt.isAdmin) {
@@ -280,7 +282,7 @@
           glow: 'rgba(16, 185, 129, 0.3)',
           isVip: false,
           nameCls: 'text-emerald-300 font-bold',
-          badge: `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-500/25 border border-emerald-400/70 text-emerald-300">房管</span>`
+          badge: `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-500/25 border border-emerald-400/70 text-emerald-300">${ui('房管', 'モデレーター')}</span>`
         };
       }
       return {
@@ -363,8 +365,8 @@
           <div class="min-w-0 leading-tight">
             <div class="dm-user-name font-black ${isHigh ? 'text-amber-300' : 'text-pink-300'} truncate hud-legible">${escapeHtml(evt.uname)}</div>
             <div class="text-[11.5px] text-slate-200 truncate hud-legible">
-              投喂 <span class="font-black text-white">${escapeHtml(evt.giftName)}</span>
-              ${evt.totalPrice > 0 ? `<span class="text-[10px] text-amber-300/90 ml-1 font-mono">道具价值 ¥${money.format(evt.totalPrice)}</span>` : ''}
+              ${ui('投喂', 'ギフト：')} <span class="font-black text-white">${escapeHtml(evt.giftName)}</span>
+              ${evt.totalPrice > 0 ? `<span class="text-[10px] text-amber-300/90 ml-1 font-mono">${ui('道具价值 ¥', 'アイテム価値 CN¥')}${money.format(evt.totalPrice)}</span>` : ''}
             </div>
           </div>
         </div>
@@ -374,12 +376,12 @@
       `;
       if (evt.model.giftIcon) addGiftIcon(card, evt.model.giftIcon);
       const summary = [];
-      if (evt.model.blindGift) summary.push('盲盒道具');
-      if (data.totalFreeCoin != null && String(data.totalFreeCoin) !== '0') summary.push('免费瓜子 ' + String(data.totalFreeCoin));
+      if (evt.model.blindGift) summary.push(ui('盲盒道具', 'ブラインドギフト'));
+      if (data.totalFreeCoin != null && String(data.totalFreeCoin) !== '0') summary.push(ui('免费瓜子 ', '無料コイン ') + String(data.totalFreeCoin));
       if (data.comboCount != null || data.comboId) {
         const combo = document.createElement('span');
         combo.className = 'gift-combo-count';
-        combo.textContent = data.comboCount == null ? '连击' : '连击 ×' + String(data.comboCount);
+        combo.textContent = data.comboCount == null ? ui('连击', 'コンボ') : ui('连击 ×', 'コンボ ×') + String(data.comboCount);
         card.querySelector('.gift-combo-val').append(combo);
       }
       if (summary.length) {
@@ -394,15 +396,15 @@
 
       const map = {
         1: {
-          title: '总督降临 // EMPEROR GOVERNOR',
-          label: '总督',
+          title: ui('总督降临 // EMPEROR GOVERNOR', '総督登場 // EMPEROR GOVERNOR'),
+          label: ui('总督', '総督'),
           bg: 'linear-gradient(105deg, rgba(153, 27, 27, 0.96), rgba(217, 119, 6, 0.92), rgba(69, 10, 10, 0.96))',
           border: '#F59E0B',
           tagCls: 'text-amber-200',
           icon: `<svg class="w-6 h-6 text-amber-300" fill="currentColor" viewBox="0 0 24 24"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/></svg>`
         },
         2: {
-          title: '提督登舰 // IMPERIAL ADMIRAL',
+          title: ui('提督登舰 // IMPERIAL ADMIRAL', '提督着任 // IMPERIAL ADMIRAL'),
           label: '提督',
           bg: 'linear-gradient(105deg, rgba(88, 28, 135, 0.95), rgba(162, 28, 175, 0.88), rgba(30, 27, 75, 0.95))',
           border: '#C084FC',
@@ -410,8 +412,8 @@
           icon: `<svg class="w-6 h-6 text-purple-200" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm0 15l-3.5-3.5 1.41-1.41L12 14.17l4.59-4.59L18 11l-6 6z"/></svg>`
         },
         3: {
-          title: '舰长登舰 // FLEET CAPTAIN',
-          label: '舰长',
+          title: ui('舰长登舰 // FLEET CAPTAIN', '艦長着任 // FLEET CAPTAIN'),
+          label: ui('舰长', '艦長'),
           bg: 'linear-gradient(105deg, rgba(12, 74, 110, 0.95), rgba(2, 132, 199, 0.88), rgba(15, 23, 42, 0.95))',
           border: '#38BDF8',
           tagCls: 'text-sky-200',
@@ -444,7 +446,7 @@
           <div class="min-w-0 flex-1">
             <div class="text-sm font-black text-white truncate hud-legible">${escapeHtml(evt.uname)}</div>
             <div class="text-xs text-white/90 hud-legible">
-              开通了 <span class="font-black text-amber-300">${g.label}</span>${evt.count != null ? ' ×' + escapeHtml(evt.count) : ''}${escapeHtml(evt.model.guardUnit || '')}${evt.totalPrice != null ? ' · ¥' + money.format(evt.totalPrice) : ''}
+              ${ui('开通了', '加入：')} <span class="font-black text-amber-300">${g.label}</span>${evt.count != null ? ' ×' + escapeHtml(evt.count) : ''}${escapeHtml(evt.model.guardUnit || '')}${evt.totalPrice != null ? ui(' · ¥', ' · CN¥') + money.format(evt.totalPrice) : ''}
             </div>
           </div>
         </div>
@@ -511,7 +513,7 @@
         config.max = Math.max(10, Math.min(150, Number(patch.max)));
         const lbl = document.getElementById('lbl-max');
         const inp = document.getElementById('inp-max');
-        if (lbl) lbl.textContent = config.max + ' 条';
+        if (lbl) lbl.textContent = config.max + ui(' 条', ' 件');
         if (inp) inp.value = config.max;
       }
 
@@ -617,7 +619,7 @@
       document.documentElement.classList.toggle('interactive-pure', enable && interactive);
       window.MilkyEffects?.reconcile();
       if (enable && interactive) {
-        showToast('已进入纯净模式，鼠标移至右上角可返回工作台');
+        showToast(ui('已进入纯净模式，鼠标移至右上角可返回工作台', 'クリーンモードに切り替えました。画面右上から操作パネルに戻れます。'));
       }
     }
 
@@ -774,11 +776,11 @@ let tickerKey = null;
 let likeBurst = null;
 let lastTickerMotion = -Infinity;
 let hostClockOffset = 0;
-const money = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 });
+const money = new Intl.NumberFormat(ui('zh-CN', 'ja-JP'), { maximumFractionDigits: 3 });
 const labels = {
-  'chat': '弹幕', 'chat-mirror': '跨房弹幕', 'gift': '礼物', 'guard': '大航海',
-  'sc': '醒目留言', 'sc-delete': '撤回醒目留言', 'like': '点赞', 'room-enter': '进房',
-  'live-start': '开播', 'live-end': '下播', 'interaction-end': '互动结束', 'platform-event': '平台事件'
+  'chat': ui('弹幕', 'コメント'), 'chat-mirror': ui('跨房弹幕', '他ルームのコメント'), 'gift': ui('礼物', 'ギフト'), 'guard': '大航海',
+  'sc': ui('醒目留言', 'スーパーチャット'), 'sc-delete': ui('撤回醒目留言', 'SC の取り消し'), 'like': ui('点赞', 'いいね'), 'room-enter': ui('进房', '入室'),
+  'live-start': ui('开播', '配信開始'), 'live-end': ui('下播', '配信終了'), 'interaction-end': ui('互动结束', '交流終了'), 'platform-event': ui('平台事件', 'プラットフォームイベント')
 };
 
 function saveAppearance() {
@@ -829,7 +831,7 @@ function decorateMessage(body, m) {
   if (url) {
     const img = document.createElement('img');
     img.className = 'dm-host-emote';
-    img.alt = m.text || '表情';
+    img.alt = m.text || ui('表情', 'スタンプ');
     img.onerror = () => img.replaceWith(document.createTextNode(img.alt));
     img.src = url;
     body.append(img);
@@ -872,7 +874,7 @@ function renderSuperChat(m) {
   head.style.backgroundColor = style.headerBg;
   head.children[0].textContent = style.tier;
   head.children[1].textContent = m.name || '';
-  head.children[2].textContent = numerical(m.amount) == null ? '' : '¥' + money.format(m.amount);
+  head.children[2].textContent = numerical(m.amount) == null ? '' : ui('¥', 'CN¥') + money.format(m.amount);
   decorateMessage(card.lastElementChild, m);
   if (m.displayEndsAt) {
     const time = document.createElement('time');
@@ -901,7 +903,7 @@ function refreshPins() {
     pill.className = 'rounded px-2 py-1 text-[10px] text-white border shrink-0';
     pill.style.borderColor = style.border;
     pill.style.background = style.pillBg;
-    const parts = [m.name, numerical(m.amount) == null ? '' : '¥' + money.format(m.amount)];
+    const parts = [m.name, numerical(m.amount) == null ? '' : ui('¥', 'CN¥') + money.format(m.amount)];
     if (m.displayEndsAt) parts.push(Math.max(0, Math.ceil((m.displayEndsAt - now) / 1000)) + 's');
     pill.textContent = parts.filter(Boolean).join(' · ') || style.tier;
     pill.title = m.text || '';
@@ -921,13 +923,13 @@ function eventNotice(m) {
 function writeTicker(m, previous) {
   const quiet = Boolean(previous || m.quiet || m.replay || m.history);
   const now = performance.now();
-  const parts = [m.name, m.type === 'like' ? '点赞' : '进入直播间'];
+  const parts = [m.name, m.type === 'like' ? ui('点赞', 'いいね') : ui('进入直播间', '入室')];
   if (m.type === 'like' && m.count != null) parts.push('×' + m.count);
   // Collapse a short live like burst without attributing the total to its last sender.
   if (m.type === 'like' && !quiet && Number.isSafeInteger(m.count) && m.count > 0) {
     if (likeBurst && now - likeBurst.start < 750 && Number.isSafeInteger(likeBurst.count + m.count)) {
       likeBurst.count += m.count;
-      parts.splice(0, parts.length, '直播间点赞', '×' + likeBurst.count);
+      parts.splice(0, parts.length, ui('直播间点赞', '配信へのいいね'), '×' + likeBurst.count);
     } else {
       likeBurst = {start: now, count: m.count};
     }
@@ -946,7 +948,7 @@ function writeTicker(m, previous) {
   }
 }
 function setLive(value) {
-  DOM.liveText.textContent = value == null ? '直播状态未知' : value ? 'LIVE' : '已下播';
+  DOM.liveText.textContent = value == null ? ui('直播状态未知', '配信状態不明') : value ? 'LIVE' : ui('已下播', '配信終了');
   DOM.liveBadge.style.opacity = value == null ? '.7' : '1';
   DOM.liveDot.classList.toggle('animate-live-dot', value === true);
   DOM.liveDot.style.backgroundColor = value === true ? '#f43f5e' : '#94a3b8';
@@ -970,23 +972,23 @@ function reset() {
   likeBurst = null;
   lastTickerMotion = -Infinity;
   DOM.enterContent.classList.remove('ticker-swap');
-  DOM.enterContent.textContent = '等待弹幕…';
+  DOM.enterContent.textContent = ui('等待弹幕…', 'コメント待機中…');
   runtimeState.dpmTimestamps.length = 0; refreshDpmDisplay();
   setLive(null);
-  DOM.connLabel.textContent = '等待连接';
+  DOM.connLabel.textContent = ui('等待连接', '接続待機中');
   DOM.connDot.style.backgroundColor = '#94a3b8';
-  document.getElementById('source-state').textContent = '等待连接';
+  document.getElementById('source-state').textContent = ui('等待连接', '接続待機中');
   document.getElementById('source-scene').textContent = '—';
   document.getElementById('source-event').textContent = '—';
 }
 function status(s) {
-  const transportLabels = {no_token:'等待接收令牌', connecting:'正在连接 DMJ', waiting_ready:'等待 DMJ 就绪',
-    reconnecting:'正在重连 DMJ', error:'DMJ 连接异常', stopped:'DMJ 已断开'};
+  const transportLabels = {no_token:ui('等待接收令牌', '受信トークン待ち'), connecting:ui('正在连接 DMJ', 'DMJ に接続中'), waiting_ready:ui('等待 DMJ 就绪', 'DMJ の準備待ち'),
+    reconnecting:ui('正在重连 DMJ', 'DMJ に再接続中'), error:ui('DMJ 连接异常', 'DMJ 接続エラー'), stopped:ui('DMJ 已断开', 'DMJ 切断')};
   const local = Object.hasOwn(transportLabels, s.transport) ? transportLabels[s.transport] : '';
-  const label = local || (s.online ? '上游在线' : '上游离线');
+  const label = local || (s.online ? ui('上游在线', '上流オンライン') : ui('上游离线', '上流オフライン'));
   DOM.connLabel.textContent = label;
   DOM.connDot.style.backgroundColor = !local && s.online ? '#34d399' : '#f59e0b';
-  document.getElementById('source-state').textContent = local || 'DMJ 已连接 · ' + label;
+  document.getElementById('source-state').textContent = local || ui('DMJ 已连接 · ', 'DMJ 接続済み · ') + label;
   document.getElementById('source-scene').textContent = s.instanceId || '—';
   if (!local && !s.replay && Number.isFinite(s.serverTime)) hostClockOffset = s.serverTime - Date.now();
 }
@@ -1012,7 +1014,7 @@ function cardFields(m) {
   const profile = mirror ? {} : (m.platform?.data || {});
   const present = !(m.history || mirror);
   return {model:m, uname:present ? (m.name || '') : '', avatar:present ? imageURL(m.avatar) : '',
-    count:m.count, giftName:m.giftName || '礼物', totalPrice:numerical(m.amount), guardLevel:present ? m.guardLevel : null,
+    count:m.count, giftName:m.giftName || ui('礼物', 'ギフト'), totalPrice:numerical(m.amount), guardLevel:present ? m.guardLevel : null,
     isAdmin:present && [true,1].includes(profile.is_admin), isAnchor:present && [true,1].includes(profile.is_anchor),
     medal:present && m.medalName && m.medalLevel ? {name:m.medalName,level:m.medalLevel} : null};
 }
@@ -1041,7 +1043,7 @@ function applyCardMotion(card, m, quiet) {
 function upsert(m, previous) {
   if (!m || !m.key) return;
   if (!m.history && !m.replay && Number.isFinite(m.serverTime)) hostClockOffset = m.serverTime - Date.now();
-  document.getElementById('source-event').textContent = (labels[m.type] || m.type) + (m.history ? ' · 历史' : '');
+  document.getElementById('source-event').textContent = (labels[m.type] || m.type) + (m.history ? ui(' · 历史', ' · 履歴') : '');
   if (m.type === 'sc-delete') {
     for (const id of m.data?.scIds || []) {
       for (const [key, item] of pinned) if (String(item.scId) === String(id)) erase(key);
@@ -1088,6 +1090,7 @@ function playTacticalEffect(effect, layer) {
 
 function boot() {
   loadAppearance(window.MilkyPreferences?.get());
+  document.getElementById('lbl-max').textContent = config.max + ui(' 条', ' 件');
   const obs = window.dmjSurface === 'obs';
   const streamScene = obs && window.dmjStreamScene === true;
   setPureMode(obs);

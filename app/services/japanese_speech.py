@@ -1,158 +1,261 @@
-"""Play the streamer's Japanese subtitles with an installed Windows voice."""
+"""Synthesize the streamer's Japanese subtitles locally with the bundled Open JTalk voice."""
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Hashable
-from html import escape
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import re
+import sys
 from time import monotonic
 
-from PySide6.QtCore import QLocale, QObject, QTimer, Signal
+import PySide6
+from PySide6.QtCore import QBuffer, QIODevice, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal
+
+from app.config import resource_dir
+from app.services.voice_workspace import synthesis_workspace
+
+
+def _voice_root() -> Path:
+    root = resource_dir()
+    return root / ("assets" if getattr(sys, "frozen", False) else "build") / "japanese_voice"
+
+
+def _phrases(text: str) -> list[str]:
+    # jsay reads up to 259 bytes per line. Stay within that boundary even for
+    # four-byte Unicode, preferring a natural pause in a long subtitle.
+    clean = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    if not any(c.isalnum() for c in clean):
+        return []
+    return re.findall(r".{1,60}(?:[。、！？!?，, ]|$)|.{1,60}", clean)
+
+
+class _VoiceClip(QObject):
+    """Run one cancellable synthesis process, then play its WAV on the default device."""
+
+    finished = Signal()
+    failed = Signal(str)
+
+    def __init__(self, parent: QObject) -> None:
+        from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
+
+        super().__init__(parent)
+        self._device = QMediaDevices.defaultAudioOutput()
+        self._closed = False
+        self._workspace = ExitStack()
+        self._wav_path: Path | None = None
+        self._process = QProcess(self)
+        self._process.finished.connect(self._synthesized)
+        self._process.errorOccurred.connect(lambda _: self._fail("engine"))
+        self._player = QMediaPlayer(self)
+        self._audio = QAudioOutput(self._device, self)
+        self._audio.setVolume(1.0)
+        self._player.setAudioOutput(self._audio)
+        self._buffer = QBuffer(self)
+        self._player.mediaStatusChanged.connect(self._media_status)
+        self._player.errorOccurred.connect(lambda *_: self._fail("output"))
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(lambda: self._fail("output" if self._buffer.isOpen() else "engine"))
+        self._player.positionChanged.connect(self._playing)
+
+    def start(self, text: str) -> None:
+        voice = _voice_root()
+        executable = voice / "bin" / "jsay.exe"
+        if not all(path.is_file() for path in (
+            executable, voice / "bin/jtalk.dll", voice / "dic_utf_8/sys.dic",
+            voice / "voice/mei/mei_normal.htsvoice",
+        )):
+            self._fail("voice")
+            return
+        if self._device.isNull():
+            self._fail("output")
+            return
+        try:
+            working, executable = self._workspace.enter_context(synthesis_workspace(voice))
+        except OSError:
+            self._fail("engine")
+            return
+
+        # Only trusted, fixed arguments enter the native command line. The child
+        # uses the voice and dictionary beside its DLL. A short relative WAV name
+        # also works with non-ASCII Windows account names.
+        env = QProcessEnvironment.systemEnvironment()
+        root = resource_dir()
+        qt_dir = Path(PySide6.__file__).resolve().parent
+        env.insert("PATH", os.pathsep.join((str(root), str(qt_dir), env.value("PATH"))))
+        self._process.setProcessEnvironment(env)
+        self._wav_path = working / "speech.wav"
+        self._process.setWorkingDirectory(str(working))
+        self._process.setProgram(str(executable))
+        self._process.setArguments(["-v", "mei_normal", "-o", "speech.wav"])
+        self._process.started.connect(lambda: self._send(text))
+        self._timer.start(20_000)
+        self._process.start()
+
+    def _send(self, text: str) -> None:
+        if not self._closed:
+            self._process.write((text + "\n").encode("utf-8-sig"))
+            self._process.closeWriteChannel()
+
+    def _synthesized(self, code: int, status: QProcess.ExitStatus) -> None:
+        if self._closed:
+            return
+        if code or status != QProcess.ExitStatus.NormalExit:
+            self._fail("engine")
+            return
+        try:
+            wav = self._wav_path.read_bytes() if self._wav_path is not None else b""
+        except OSError:
+            wav = b""
+        if len(wav) <= 44 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+            self._fail("engine")
+            return
+        self._buffer.setData(wav)
+        self._buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+        self._timer.start(15_000)
+        self._player.setSourceDevice(self._buffer, QUrl("speech.wav"))
+        if not self._closed:
+            self._player.play()
+
+    def _playing(self, _position: int) -> None:
+        if not self._closed:
+            self._timer.start(15_000)
+
+    def _media_status(self, status) -> None:
+        if not self._closed and status == self._player.MediaStatus.EndOfMedia:
+            self.finished.emit()
+        elif status == self._player.MediaStatus.InvalidMedia:
+            self._fail("output")
+
+    def _fail(self, reason: str) -> None:
+        if not self._closed:
+            self.failed.emit(reason)
+
+    def close(self) -> None:
+        self._closed = True
+        self._timer.stop()
+        self._player.stop()
+        if self._process.state() != QProcess.ProcessState.NotRunning:
+            self._process.kill()
+            self._process.waitForFinished(1000)
+        self._workspace.close()
+        self.deleteLater()
 
 
 class JapaneseSpeech(QObject):
-    """Own one native voice and a bounded FIFO for the entire client."""
-
     unavailable = Signal(str)
     _MAX_PENDING = 8
-    _MAX_WAIT = 15.0  # seconds since the live subtitle reached the streamer
+    _MAX_WAIT = 15.0
+    _PREVIEW = object()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._enabled = False
-        self._failed = False
-        self._engine = None
+        self._last_error: str | None = None
+        self._retry_after = 0.0
         self._current: Hashable | None = None
+        self._clip: _VoiceClip | None = None
+        self._phrases: deque[str] = deque()
         self._pending: OrderedDict[Hashable, tuple[float, str]] = OrderedDict()
         self._dispatch = QTimer(self)
         self._dispatch.setSingleShot(True)
         self._dispatch.timeout.connect(self._speak_next)
-        self._watchdog = QTimer(self)
-        self._watchdog.setSingleShot(True)
-        self._watchdog.timeout.connect(self._playback_failed)
 
     def set_enabled(self, enabled: bool) -> None:
-        if enabled == self._enabled:
-            return
-        self._enabled = enabled
-        self._failed = False
-        if enabled:
-            self._open_engine()
-        else:
-            self.clear()
-            self._release_engine()
+        if enabled != self._enabled:
+            self._enabled = enabled
+            self._last_error = None
+            self._retry_after = 0.0
+            if not enabled:
+                self.clear()
 
-    def _open_engine(self) -> None:
-        # Keep installations without the optional Qt component usable with speech off.
-        try:
-            from PySide6.QtTextToSpeech import QTextToSpeech
-        except ImportError:
-            self._report_failure("engine")
-            return
-
-        installed = QTextToSpeech.availableEngines()
-        reason = "engine"
-        for name in ("winrt", "sapi"):
-            if name not in installed:
-                continue
-            engine = QTextToSpeech(name, self)
-            if engine.state() == QTextToSpeech.State.Ready:
-                reason = "voice"
-                japanese = QLocale.Language.Japanese
-                for locale in engine.availableLocales():
-                    if locale.language() != japanese:
-                        continue
-                    engine.setLocale(locale)
-                    voice = next((v for v in engine.availableVoices() if v.language() == japanese), None)
-                    if voice is None:
-                        continue
-                    engine.setVoice(voice)
-                    if engine.voice().language() == japanese and engine.voice().name():
-                        self._engine = engine
-                        engine.stateChanged.connect(self._state_changed)
-                        return
-            elif engine.errorReason() == QTextToSpeech.ErrorReason.Configuration:
-                reason = "voice"
-            engine.deleteLater()
-        self._report_failure(reason)
+    def preview(self) -> None:
+        self._stop_current()
+        self._last_error = None
+        self._retry_after = 0.0
+        self._current = self._PREVIEW
+        self._phrases.append("こんにちは。日本語の読み上げを確認しています。")
+        self._dispatch.start(0)
 
     def enqueue(self, key: Hashable, text: str) -> None:
-        if not self._enabled or self._failed or key is None or self._current == key or key in self._pending:
+        if not self._enabled or monotonic() < self._retry_after:
             return
-        text = text.strip()
-        if not text:
+        if key is None or self._current == key or key in self._pending:
+            return
+        if not text.strip():
             return
         self._pending[key] = (monotonic() + self._MAX_WAIT, text)
         if len(self._pending) > self._MAX_PENDING:
             self._pending.popitem(last=False)
-        if self._current is None and not self._dispatch.isActive():
+        if self._current is None:
             self._dispatch.start(0)
 
     def cancel(self, key: Hashable) -> None:
         self._pending.pop(key, None)
         if key is not None and key == self._current:
-            # A Windows backend can still be synthesizing while its public state is Ready.
-            # Replace the engine so late notifications cannot terminate the next utterance.
-            self._release_engine()
+            self._stop_current()
             if self._pending:
                 self._dispatch.start(0)
+
+    def interrupt_live(self) -> None:
+        if self._current is self._PREVIEW:
+            self._pending.clear()
+        else:
+            self.clear()
 
     def clear(self) -> None:
         self._dispatch.stop()
         self._pending.clear()
-        if self._current is not None:
-            self._release_engine()
+        self._stop_current()
 
-    def _release_engine(self) -> None:
-        engine, self._engine = self._engine, None
-        self._watchdog.stop()
-        speaking = self._current is not None
+    def _stop_current(self) -> None:
         self._current = None
-        if engine is not None:
-            engine.stateChanged.disconnect(self._state_changed)
-            if speaking:
-                engine.stop(engine.BoundaryHint.Immediate)
-            engine.deleteLater()
+        self._phrases.clear()
+        if self._clip is not None:
+            clip, self._clip = self._clip, None
+            clip.close()
 
     def _speak_next(self) -> None:
-        if not self._enabled or self._failed or self._current is not None:
+        if self._clip is not None:
             return
-        while self._pending:
+        while self._enabled and not self._phrases and self._pending:
             key, (expires, text) = self._pending.popitem(last=False)
-            if expires <= monotonic():
-                continue
-            if self._engine is None:
-                self._open_engine()
-            engine = self._engine
-            if engine is None:
-                return
-            self._current = key
-            self._watchdog.start(10_000)  # the system must start playback or report an error
-            # Qt's SAPI plugin wraps input in SAPI XML; keep the subtitle literal.
-            engine.say(escape(text, quote=False) if engine.engine() == "sapi" else text)
+            if expires > monotonic():
+                self._phrases.extend(_phrases(text))
+                self._current = key
+        if not self._phrases:
+            self._current = None
             return
-
-    def _state_changed(self, state) -> None:
-        engine = self._engine
-        if engine is None or self.sender() != engine:
+        try:
+            clip = self._clip = _VoiceClip(self)
+        except (ImportError, OSError):
+            self._handle_failure("output")
             return
-        if state == engine.State.Error:
-            self._playback_failed()
-        elif self._current is not None:
-            if state == engine.State.Speaking:
-                self._watchdog.stop()
-            elif state == engine.State.Ready:
-                self._watchdog.stop()
-                self._current = None
-                if self._pending:
-                    self._dispatch.start(0)
+        clip.failed.connect(self._report_failure)
+        clip.finished.connect(self._finished)
+        clip.start(self._phrases.popleft())
 
-    def _playback_failed(self) -> None:
-        self._report_failure("engine")
+    def _finished(self) -> None:
+        if self.sender() != self._clip or self._clip is None:
+            return
+        self._last_error = None
+        clip, self._clip = self._clip, None
+        clip.close()
+        if not self._phrases:
+            self._current = None
+        self._dispatch.start(0)
 
     def _report_failure(self, reason: str) -> None:
-        self._failed = True
-        self._dispatch.stop()
-        self._pending.clear()
-        self._release_engine()
-        self.unavailable.emit(reason)
+        if self.sender() == self._clip:
+            self._handle_failure(reason)
+
+    def _handle_failure(self, reason: str) -> None:
+        notify = reason != self._last_error
+        self._last_error = reason
+        self._retry_after = monotonic() + 5.0
+        self.clear()
+        if notify:
+            self.unavailable.emit(reason)

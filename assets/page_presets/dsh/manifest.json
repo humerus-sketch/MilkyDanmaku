@@ -2,5 +2,6 @@
   "schemaVersion": 1,
   "id": "dsh",
   "name": "DSH · 夜航星战术终端",
+  "names": { "ja": "DSH · 夜航星・戦術端末" },
   "entry": "index.html"
 }

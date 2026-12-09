@@ -80,7 +80,7 @@ def _browser_value(value):
 def _runtime_script() -> str:
     assets = resource_dir() / "assets"
     return "\n".join((assets / name).read_text(encoding="utf-8")
-                     for name in ("dmj-page.js", "dmj-sections.js", "dmj-effects.js"))
+                     for name in ("dmj-locale.js", "dmj-page.js", "dmj-sections.js", "dmj-effects.js"))
 
 
 def register_preset_scheme() -> None:
@@ -151,7 +151,8 @@ class _Page(QWebEnginePage):
     pin_requested = Signal(str)
     clear_requested = Signal()
 
-    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *, stream_scene: bool, event_motion: str):
+    def __init__(self, profile, entry: QUrl, surface: str, preferences: dict, parent, *,
+                 stream_scene: bool, event_motion: str, language: str):
         super().__init__(profile, parent)
         self.entry = entry
         self.setBackgroundColor(QColor(Qt.GlobalColor.transparent))
@@ -171,6 +172,7 @@ class _Page(QWebEnginePage):
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld.value)
         script.setRunsOnSubFrames(False)
         script.setSourceCode(
+            "Object.defineProperty(window, 'dmjLanguage', {value:" + json.dumps(language) + "});"
             "Object.defineProperty(window, 'dmjSurface', {value:" + json.dumps(surface) + "});"
             "Object.defineProperty(window, 'dmjStreamScene', {value:" + json.dumps(stream_scene) + "});"
             "Object.defineProperty(window, 'dmjInitialEventMotion', {value:" + json.dumps(event_motion) + "});"
@@ -213,6 +215,7 @@ class PageSurface(QWidget):
         self.scene = scene
         self.preferences = preferences
         self._role = role
+        self._language = "zh"
         self._stream_scene = False
         self._event_motion = "standard"
         self._split_translations = True
@@ -279,10 +282,12 @@ class PageSurface(QWidget):
         if self._page is not None:
             self._page.setZoomFactor(self._zoom)
 
-    def set_preset(self, preset: PagePreset | None, *, stream_scene: bool = True) -> None:
+    def set_preset(self, preset: PagePreset | None, *, stream_scene: bool = True, language: str = "zh") -> None:
         show_scene = self._role == "obs" and stream_scene
-        if self._assets.preset == preset and self._stream_scene == show_scene and not self._failed:
+        if (self._assets.preset == preset and self._stream_scene == show_scene
+                and self._language == language and not self._failed):
             return
+        self._language = language
         self.speech_interrupted.emit()
         self._stream_scene = show_scene
         self._loaded = False
@@ -311,7 +316,7 @@ class PageSurface(QWidget):
         url.setHost(_origin(preset))
         url.setPath("/" + preset.entry.relative_to(preset.root).as_posix())
         page = _Page(self._profile, url, self._role, self.preferences.get(preset.id), self._view,
-                     stream_scene=self._stream_scene, event_motion=self._event_motion)
+                     stream_scene=self._stream_scene, event_motion=self._event_motion, language=self._language)
         self._page = page
         # Qt deletes the previous page when it is parented to this view.
         self._view.setPage(page)

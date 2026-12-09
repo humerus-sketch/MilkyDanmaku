@@ -18,7 +18,7 @@ from .config import (
     normalize_stream_hide_mode,
 )
 from .feeds.dmj_binding import Binding
-from .i18n import set_language, tr
+from .i18n import get_language, set_language, tr
 from .page_presets import DEFAULT_PRESET_ID, resolve_page_preset
 from .services.binding_service import BindingService
 from .services.feed_service import FeedService
@@ -99,8 +99,8 @@ class MilkyApplication(QObject):
         self.feed.frame_received.connect(self.scene.accept)
         self.scene.live_chat.connect(self._on_live_chat)
         self.scene.live_chat_removed.connect(self.speech.cancel)
-        self.scene.live_interrupted.connect(self.speech.clear)
-        self.overlay.view.speech_interrupted.connect(self.speech.clear)
+        self.scene.live_interrupted.connect(self.speech.interrupt_live)
+        self.overlay.view.speech_interrupted.connect(self.speech.interrupt_live)
         self.speech.unavailable.connect(self._on_speech_unavailable)
         self.feed.history_received.connect(self._on_history_received)
         self.feed.status_changed.connect(self._on_feed_status)
@@ -230,7 +230,10 @@ class MilkyApplication(QObject):
                 self.speech.enqueue(key, text)
 
     def _on_speech_unavailable(self, reason: str) -> None:
-        self.overlay.show_toast(tr("speech." + reason), 5500)
+        message = tr("speech." + reason)
+        if self._settings is not None:
+            self._settings.show_speech_error(message)
+        self.overlay.show_toast(message, 5500)
 
     def _on_history_received(self, batch) -> None:
         if not self._quitting and batch.truncated and batch.instance_id == self.scene.instance_id:
@@ -244,7 +247,7 @@ class MilkyApplication(QObject):
         for surface in (self.overlay.view, self.stream.surface):
             surface.set_split_translations(self.cfg.translation.split_windows)
             surface.set_event_motion(self.cfg.ui.page_event_modes.get(self.cfg.ui.page_preset, "standard"))
-            surface.set_preset(preset, stream_scene=self.cfg.appearance.stream_scene)
+            surface.set_preset(preset, stream_scene=self.cfg.appearance.stream_scene, language=get_language())
             surface.set_zoom(self.cfg.ui.page_zoom / 100)
 
     def _set_status(self, key: str, **params) -> None:
@@ -278,6 +281,7 @@ class MilkyApplication(QObject):
         dialog.feed_applied.connect(self.apply_feed_config)
         dialog.binding_requested.connect(self.binding.request_from_settings)
         dialog.language_changed.connect(self._on_language_changed)
+        dialog.speech_preview_requested.connect(self.speech.preview)
         dialog.finished.connect(self._on_settings_closed)
         self._settings = dialog
         dialog.set_binding_status(self.binding.state, self.binding.room, self.binding.application_id)
@@ -430,11 +434,13 @@ class MilkyApplication(QObject):
     def _on_language_changed(self, lang: str) -> None:
         self.cfg.ui.language = lang
         set_language(lang)
+        self._apply_page_preset()
         self._retranslate()
         self._persist()
 
     def _retranslate(self) -> None:
         self.overlay.setWindowTitle(tr("app.name"))
+        self.stream.setWindowTitle(f"{tr('app.name')} · {tr('stream.name')}")
         self._render_status()
         self._refresh_stream_menu_label()
         self._rebuild_tray()
@@ -571,7 +577,7 @@ class MilkyApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
-        self.speech.set_enabled(False)
+        self.speech.clear()
         self.binding.cancel()
         self._save_timer.stop()
         try:

@@ -39,6 +39,9 @@ jobs:
             '_internal/assets/icon.png',
             '_internal/assets/dmj-page.js',
             '_internal/assets/dmj-sections.js',
+            '_internal/assets/dmj-effects.js',
+            '_internal/assets/dmj-locale.js',
+            '_internal/assets/examples/page-preset-starter.zip',
             '_internal/PySide6/plugins/platforms/qwindows.dll'
           )
           foreach ($id in @('gemini', 'dsh', 'claude', 'gpt')) {
@@ -79,8 +82,11 @@ jobs:
           $shortSha = $env:GITHUB_SHA.Substring(0, 7)
           "artifact=MilkyDanmaku-$version-windows-x64-test-$shortSha" >> $env:GITHUB_OUTPUT
 
-      - name: Verify all four presets in the packaged streamer and OBS windows
-        timeout-minutes: 6
+      - name: Check offline Japanese synthesis from the packaged Windows client
+        run: python tools/check_bundled_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe
+
+      - name: Verify all four presets in Chinese and Japanese in the packaged streamer and OBS windows
+        timeout-minutes: 10
         run: python tools/check_page_windows.py dist/MilkyDanmaku/MilkyDanmaku.exe
 
       - name: Upload Windows test package

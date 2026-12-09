@@ -8,6 +8,7 @@
 产物：dist/MilkyDanmaku/MilkyDanmaku.exe（Windows）
 """
 
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve()
@@ -16,7 +17,7 @@ block_cipher = None
 
 hiddenimports = [
     "PySide6.QtWebEngineWidgets",
-    # The Windows WinRT speech engine uses Qt Multimedia for audio output.
+    # The bundled voice synthesizes PCM for the default Qt audio output.
     "PySide6.QtMultimedia",
     "aiohttp",
     "pynput.keyboard._win32",
@@ -57,8 +58,24 @@ datas = [
     (str(ROOT / "assets/dmj-page.js"), "assets"),
     (str(ROOT / "assets/dmj-sections.js"), "assets"),
     (str(ROOT / "assets/dmj-effects.js"), "assets"),
+    (str(ROOT / "assets/dmj-locale.js"), "assets"),
+    (str(ROOT / "assets/examples/page-preset-starter.zip"), "assets/examples"),
     (str(ROOT / "assets/page_presets"), "assets/page_presets"),
 ]
+
+binaries = []
+if sys.platform == "win32":
+    from importlib.util import find_spec
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    from prepare_japanese_voice import VOICE_RUNTIME_DLLS, prepare
+
+    # PySide6 ships matching x64 VC libraries. Put them beside the child executable
+    # so the voice also runs on PCs without a system-wide VC redistributable.
+    qt_dir = Path(find_spec("PySide6").origin).parent
+    binaries.extend((str(qt_dir / name), "assets/japanese_voice/bin") for name in VOICE_RUNTIME_DLLS)
+    datas.extend(prepare(ROOT))
+    datas.append((str(ROOT / "assets/japanese_voice_licenses"), "assets/japanese_voice/licenses"))
 
 icon_path = ROOT / "assets" / "icon.ico"
 png_path = ROOT / "assets" / "icon.png"
@@ -69,7 +86,7 @@ for asset in (icon_path, png_path):
 a = Analysis(
     [str(ROOT / "main.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
