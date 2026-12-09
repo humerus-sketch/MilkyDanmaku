@@ -1,5 +1,6 @@
 """Exercise the real Windows update helper in a disposable GitHub Actions installation."""
 
+import argparse
 import hashlib
 import json
 import os
@@ -120,7 +121,16 @@ def check_switch(work, powershell, *, fail):
             str(powershell), "-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
             "-ExecutionPolicy", "RemoteSigned", "-File", str(stage / "install.ps1"), str(owner.pid),
         ], cwd=root, creationflags=subprocess.CREATE_NO_WINDOW)
-        wait_for_file(stage / "ready", helper)
+        try:
+            wait_for_file(stage / "ready", helper)
+        except AssertionError as error:
+            details = []
+            for name in ("busy", "error"):
+                status = stage / name
+                if status.is_file():
+                    message = status.read_text(encoding="utf-8-sig", errors="replace").strip()[:2000]
+                    details.append(f"{name}={message}")
+            raise AssertionError(f"{error}; helper status: {', '.join(details) or 'no status file'}") from error
         (stage / "go").touch()
         time.sleep(0.7)  # Let the helper consume 'go' while the simulated client holds its executable.
         assert owner.poll() is None and helper.poll() is None and not (stage / "old").exists()
@@ -196,12 +206,18 @@ def check_packaged_confirmation(work):
 if __name__ == "__main__":
     if sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("This fixture requires a disposable GitHub Actions Windows runner.")
-    system = Path(os.environ["SystemRoot"])
-    powershell = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--phase", choices=("helper", "packaged", "all"), default="all")
+    phase = parser.parse_args().phase
     with tempfile.TemporaryDirectory(prefix="milky-update-ci-", dir=os.environ["RUNNER_TEMP"]) as temporary:
         work = Path(temporary)
-        build_hosts(work, system)
-        check_switch(work, powershell, fail=False)
-        check_switch(work, powershell, fail=True)
-        check_packaged_confirmation(work)
-    print("Windows update handoff, rollback, user-data preservation and packaged startup confirmation passed")
+        if phase in ("helper", "all"):
+            system = Path(os.environ["SystemRoot"])
+            powershell = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
+            build_hosts(work, system)
+            check_switch(work, powershell, fail=False)
+            check_switch(work, powershell, fail=True)
+            print("Windows update handoff, rollback and user-data preservation passed", flush=True)
+        if phase in ("packaged", "all"):
+            check_packaged_confirmation(work)
+            print("Packaged client startup confirmation passed", flush=True)

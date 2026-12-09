@@ -92,13 +92,20 @@ try {
     finally { $hash.Dispose() }
     $mutex = [Threading.Mutex]::new($false, "Global\MilkyDanmaku-Update-$id")
     try { $hasLock = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $hasLock = $true }
-    if (-not $hasLock) { [IO.File]::WriteAllText((Join-Path $stage 'busy'), '1'); return }
+    if (-not $hasLock) { [IO.File]::WriteAllText((Join-Path $stage 'busy'), 'lock'); return }
     # A second running copy may have prepared this bundle before another update finished.
     $sourceFile = Join-Path $runtime 'update-build.json'
     if (-not [IO.File]::Exists($sourceFile)) { $sourceFile = $exe }
     $expected = [IO.File]::ReadAllText((Join-Path $stage 'source-build'))
-    if ((Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash -ne $expected) {
-        [IO.File]::WriteAllText((Join-Path $stage 'busy'), '1')
+    $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $sourceStream = [IO.File]::Open($sourceFile, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
+    try {
+        $sourceHash = [Security.Cryptography.SHA256]::Create()
+        try { $actual = [BitConverter]::ToString($sourceHash.ComputeHash($sourceStream)).Replace('-', '') }
+        finally { $sourceHash.Dispose() }
+    } finally { $sourceStream.Dispose() }
+    if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+        [IO.File]::WriteAllText((Join-Path $stage 'busy'), 'source')
         return
     }
     [IO.File]::WriteAllText((Join-Path $stage 'ready'), '1')
@@ -148,6 +155,11 @@ try {
     } elseif ($handedOff) {
         # No program files have moved if the previous process is still running.
         Show-RecoveryError
+    } else {
+        $failure = "Update preflight failed at line {0}: {1}: {2}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().FullName, $_.Exception.Message
+        try { [IO.File]::WriteAllText([IO.Path]::Combine($stage, 'error'), $failure) } catch { }
+        [Console]::Error.WriteLine($failure)
+        exit 1
     }
 } finally {
     try {
