@@ -1,6 +1,7 @@
 """Exercise the real Windows update helper in a disposable GitHub Actions installation."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -203,14 +204,31 @@ def check_packaged_confirmation(work):
                 app.wait(timeout=10)
 
 
+@contextmanager
+def fixture_directory():
+    temporary = tempfile.TemporaryDirectory(prefix="milky-update-ci-", dir=os.environ["RUNNER_TEMP"])
+    try:
+        yield Path(temporary.name)
+    finally:
+        # Windows may briefly retain mapped extension modules after the process tree has exited.
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                temporary.cleanup()
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+
+
 if __name__ == "__main__":
     if sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("This fixture requires a disposable GitHub Actions Windows runner.")
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=("helper", "packaged", "all"), default="all")
     phase = parser.parse_args().phase
-    with tempfile.TemporaryDirectory(prefix="milky-update-ci-", dir=os.environ["RUNNER_TEMP"]) as temporary:
-        work = Path(temporary)
+    with fixture_directory() as work:
         if phase in ("helper", "all"):
             system = Path(os.environ["SystemRoot"])
             powershell = system / "System32/WindowsPowerShell/v1.0/powershell.exe"
