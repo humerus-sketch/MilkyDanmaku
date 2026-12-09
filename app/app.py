@@ -229,8 +229,10 @@ class MilkyApplication(QObject):
             if text:
                 self.speech.enqueue(key, text)
 
-    def _on_speech_unavailable(self, reason: str) -> None:
+    def _on_speech_unavailable(self, reason: str, detail: str) -> None:
         message = tr("speech." + reason)
+        if detail:
+            message += f"（{detail}）"
         if self._settings is not None:
             self._settings.show_speech_error(message)
         self.overlay.show_toast(message, 5500)

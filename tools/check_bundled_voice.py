@@ -46,9 +46,10 @@ def main() -> None:
 
 def check_voice(voice: Path, env: dict[str, str]) -> None:
     with synthesis_workspace(voice) as (folder, binary):
+        sample = "こんにちは。日本語の読み上げを確認しています。\n"
+        (folder / "speech.txt").write_bytes(sample.encode("utf-8-sig"))
         subprocess.run(
-            [str(binary), "-v", "mei_normal", "-o", "speech.wav"],
-            input="こんにちは。日本語の読み上げを確認しています。\n".encode("utf-8-sig"),
+            [str(binary), "-v", "mei_normal", "-f", "speech.txt", "-o", "speech.wav"],
             cwd=folder, env=env, timeout=30, check=True,
         )
         with wave.open(str(Path(folder) / "speech.wav"), "rb") as wav:

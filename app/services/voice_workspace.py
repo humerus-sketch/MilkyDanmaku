@@ -1,19 +1,22 @@
-"""Give the legacy Windows speech engine short, code-page-safe resource paths."""
+"""Provide Open JTalk with a writable working directory and explicit resource paths."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 import ctypes
+from functools import lru_cache
 import os
 from pathlib import Path
+from shutil import copyfile
 from tempfile import gettempdir, TemporaryDirectory
 
 
-def _native_path(path: Path) -> Path | None:
-    # The engine uses GetModuleFileNameA, FindFirstFileA and MAX_PATH buffers.
-    # Leave space for the temporary folder and the longest relative asset name.
+def _native_path(path: Path, *, ascii_only: bool = False) -> Path | None:
+    # The native library uses the current Windows code page and MAX_PATH.
+    # Its config file parser additionally requires valid UTF-8, so use ASCII entries there.
     def usable(value: str) -> bool:
         try:
-            encoded = value.encode("mbcs", "strict")
-            return len(encoded) <= 190 and encoded.decode("mbcs", "strict") == value
+            encoding = "ascii" if ascii_only else "mbcs"
+            encoded = value.encode(encoding, "strict")
+            return len(encoded) <= 190 and encoded.decode(encoding, "strict") == value
         except UnicodeError:
             return False
 
@@ -29,30 +32,53 @@ def _native_path(path: Path) -> Path | None:
     return None
 
 
+@lru_cache(maxsize=1)
+def _portable_data(voice: Path, temp_base: Path) -> TemporaryDirectory:
+    # Only used when the installation has no suitable ASCII name. All phrases in
+    # this process can read the same dictionary; each still has a separate WAV.
+    cache = TemporaryDirectory(prefix="dmj-data-", dir=temp_base, ignore_cleanup_errors=True)
+    try:
+        for group in ("dic_utf_8", "voice"):
+            for original in (voice / group).rglob("*"):
+                if original.is_file():
+                    target = Path(cache.name) / original.relative_to(voice)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        os.link(original, target)
+                    except OSError:  # A different volume or a filesystem without hard links.
+                        copyfile(original, target)
+    except OSError:
+        cache.cleanup()
+        raise
+    return cache
+
+
 @contextmanager
 def synthesis_workspace(voice: Path):
-    import _winapi
-
-    # A unique folder also keeps simultaneous app instances and auditions independent.
-    with ExitStack() as stack:
-        for base in (Path(gettempdir()), Path(os.environ["SystemRoot"]) / "Temp"):
-            compatible = _native_path(base)
-            if compatible is None:
-                continue
+    for base in (Path(gettempdir()), Path(os.environ["SystemRoot"]) / "Temp"):
+        compatible = _native_path(base)
+        if compatible is not None:
             try:
-                folder = stack.enter_context(TemporaryDirectory(prefix="dmj-", dir=compatible, ignore_cleanup_errors=True))
+                folder = TemporaryDirectory(prefix="dmj-", dir=compatible, ignore_cleanup_errors=True)
+                break
             except OSError:
                 continue
-            break
-        else:
-            raise OSError("No writable temporary path usable by Open JTalk")
+    else:
+        raise OSError("No writable temporary path usable by Open JTalk")
 
-        working = Path(folder)
-        # v0.0.63 resolves the directory of a DLL path with a trailing separator.
-        # Its next "parent" lookup therefore searches bin twice. Give every jsay
-        # process the pinned dictionary and model in the first place it looks.
-        for name in ("bin", "dic_utf_8", "voice"):
-            link = working / name
-            _winapi.CreateJunction(str(voice / name), str(link))
-            stack.callback(link.rmdir)
-        yield working, working / "bin" / "jsay.exe"
+    with folder:
+        working = Path(folder.name)
+        source = _native_path(voice, ascii_only=True)
+        if source is None:
+            cache = _portable_data(voice, working.parent)
+            source = Path("..") / Path(cache.name).name
+        # jsay loads config.ini from its cwd before scanning relative to its DLL.
+        # Forward slashes avoid the native INI parser's backslash escape syntax.
+        # The executable stays in the installation, alongside its runtime DLLs.
+        config = (
+            "[open_jtalk_config]\n"
+            f'dic_dir = "{(source / "dic_utf_8").as_posix()}"\n'
+            f'voice_dir = "{(source / "voice").as_posix()}"\n'
+        )
+        (working / "config.ini").write_text(config, encoding="ascii")
+        yield working, voice / "bin" / "jsay.exe"

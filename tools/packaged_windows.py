@@ -58,7 +58,8 @@ class Page:
 
 
 class PackagedWindows:
-    def __init__(self, executable, preset, *, language="zh", landscape=False, plain_background=False):
+    def __init__(self, executable, preset, *, language="zh", landscape=False, plain_background=False, debug=False):
+        self.debug = debug
         self.language = language
         self.landscape = landscape
         self.plain_background = plain_background
@@ -90,7 +91,8 @@ class PackagedWindows:
                    "QTWEBENGINE_REMOTE_DEBUGGING": f"127.0.0.1:{port}",
                    "QTWEBENGINE_CHROMIUM_FLAGS": f"--remote-allow-origins={self.origin}"}
             self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4), trust_env=False)
-            self.process = subprocess.Popen([str(self.executable)], cwd=self.temp.name, env=env)
+            arguments = [str(self.executable), "--debug"] if self.debug else [str(self.executable)]
+            self.process = subprocess.Popen(arguments, cwd=self.temp.name, env=env)
         except BaseException:
             await self.__aexit__(None, None, None)
             raise

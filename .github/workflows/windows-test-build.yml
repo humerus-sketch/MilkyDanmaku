@@ -85,6 +85,10 @@ jobs:
       - name: Check offline Japanese synthesis from the packaged Windows client
         run: python tools/check_bundled_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe
 
+      - name: Click Japanese speech preview in the packaged Windows Settings dialog
+        timeout-minutes: 3
+        run: python tools/check_settings_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe
+
       - name: Verify all four presets in Chinese and Japanese in the packaged streamer and OBS windows
         timeout-minutes: 10
         run: python tools/check_page_windows.py dist/MilkyDanmaku/MilkyDanmaku.exe
