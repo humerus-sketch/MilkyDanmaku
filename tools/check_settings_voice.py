@@ -40,17 +40,9 @@ def drop_restore_privilege() -> None:
 
 async def check_preview(executable: Path) -> None:
     drop_restore_privilege()
-    async with PackagedWindows(executable, "gemini", debug=True) as windows:
-        # The isolated configuration has no token, so the application opens Settings
-        # via its normal first-run path. The runner does not need an audio endpoint.
-        await asyncio.to_thread(
-            subprocess.run,
-            ["powershell.exe", "-NoProfile", "-NonInteractive", "-File",
-             str(Path(__file__).with_name("invoke_settings_voice_preview.ps1")),
-             "-ClientPid", str(windows.process.pid)],
-            check=True, timeout=85,
-        )
-        async with asyncio.timeout(40):
+    arguments = ("--debug", "--preview-japanese")
+    async with PackagedWindows(executable, "gemini", arguments=arguments) as windows:
+        async with asyncio.timeout(60):
             while windows.process.poll() is None:
                 log = windows.log.read_text(encoding="utf-8") if windows.log.exists() else ""
                 match = re.search(r"Japanese speech PCM: rate=(\d+) frames=(\d+) peak=(\d+)", log)

@@ -85,7 +85,7 @@ jobs:
       - name: Check offline Japanese synthesis from the packaged Windows client
         run: python tools/check_bundled_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe
 
-      - name: Click Japanese speech preview in the packaged Windows Settings dialog
+      - name: Verify the packaged Settings voice preview without restore privileges
         timeout-minutes: 3
         run: python tools/check_settings_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe
 

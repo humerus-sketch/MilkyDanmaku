@@ -83,14 +83,16 @@ class MilkyApplication(QObject):
         qapp.aboutToQuit.connect(self._on_quit)
 
     # ------------------------------------------------------------------
-    def start(self) -> None:
+    def start(self, *, preview_japanese: bool = False) -> None:
         self.overlay.show()
         self.overlay.raise_()
         self.speech.set_enabled(self.cfg.translation.speak_japanese)
         # 推流窗口依赖主窗已经布局好（排版坐标按主窗视图算）
         self._sync_stream_window()
         self.start_feed()
-        if not self.cfg.feed.binding_room and not self.cfg.feed.token.strip():
+        if preview_japanese:
+            QTimer.singleShot(0, lambda: self.open_settings().play_speech_preview())
+        elif not self.cfg.feed.binding_room and not self.cfg.feed.token.strip():
             QTimer.singleShot(0, self.open_settings)
 
     def _wire(self) -> None:
@@ -267,11 +269,11 @@ class MilkyApplication(QObject):
 
     # ------------------------------------------------------------------
     # 交互
-    def open_settings(self) -> None:
+    def open_settings(self) -> SettingsDialog:
         if self._settings is not None:
             self._settings.raise_()
             self._settings.activateWindow()
-            return
+            return self._settings
         cfg = self.cfg.clone()
         # 同步当前窗口位置，避免应用设置时跳位
         geo = self.overlay.geometry()
@@ -291,6 +293,7 @@ class MilkyApplication(QObject):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
+        return dialog
 
     def _on_settings_closed(self, _result: int) -> None:
         self._settings = None

@@ -4,6 +4,7 @@
     python main.py                 # 正常启动
     python main.py --debug         # 输出调试日志
     python main.py --lang ja       # 强制日语界面
+    python main.py --preview-japanese  # 打开设置并试听日语播报
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument("--debug", action="store_true", help="输出调试日志")
     parser.add_argument("--lang", choices=["zh", "ja"], help="强制界面语言")
+    parser.add_argument("--preview-japanese", action="store_true", help="打开设置并试听日语播报")
     args = parser.parse_args()
 
     logger = setup_logging(debug=args.debug, log_dir=user_data_dir())
@@ -55,7 +57,7 @@ def main() -> int:
     controller = MilkyApplication(app, language=args.lang)
     logger.info("%s v%s 启动 (lang=%s)", APP_TITLE, __version__, get_language())
 
-    controller.start()
+    controller.start(preview_japanese=args.preview_japanese)
     return app.exec()
 
 

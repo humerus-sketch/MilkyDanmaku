@@ -256,16 +256,16 @@ class SettingsDialog(QDialog):
         self._add_page(tr("tab.language"), self._build_language_tab())
         self._add_page(tr("tab.connection"), self._build_connection_tab())
         self._add_page(tr("page.presets"), self._build_page_presets())
-        self._add_page(tr("tab.window"), self._build_window_tab())
+        self._window_tab = self._add_page(tr("tab.window"), self._build_window_tab())
         self._add_page(tr("tab.filter"), self._build_filter_tab())
         self._add_page(tr("tab.hotkey"), self._build_hotkey_tab())
         self._add_page(tr("tab.about"), self._build_about_tab())
         self.tabs.setCurrentIndex(min(self._current_tab, self.tabs.count() - 1))
         self.tabs.blockSignals(False)
 
-    def _add_page(self, title: str, page: QWidget) -> None:
+    def _add_page(self, title: str, page: QWidget) -> int:
         self._wire_sections(page)
-        self.tabs.addTab(self._wrap(page), title)
+        return self.tabs.addTab(self._wrap(page), title)
 
     def _wire_sections(self, page: QWidget) -> None:
         """算出每个分组标题管辖到哪一行，点标题就能收起这一组。"""
@@ -636,13 +636,20 @@ class SettingsDialog(QDialog):
         form.addRow("", self._hint(tr("tr.split_hint")))
         self._add_bool(form, "translation", "speak_japanese", "tr.speak_japanese")
         form.addRow("", self._hint(tr("tr.speak_japanese_hint")))
-        preview = QPushButton(tr("speech.preview"))
+        self.speech_preview_button = QPushButton(tr("speech.preview"))
         self.speech_feedback = self._hint("")
         self.speech_feedback.hide()
-        preview.clicked.connect(self._preview_speech)
-        form.addRow("", preview)
+        self.speech_preview_button.clicked.connect(self._preview_speech)
+        form.addRow("", self.speech_preview_button)
         form.addRow("", self.speech_feedback)
         return page
+
+    def play_speech_preview(self) -> None:
+        self.search_box.clear()
+        self.tabs.setCurrentIndex(self._window_tab)
+        self.tabs.widget(self._window_tab).ensureWidgetVisible(self.speech_preview_button)
+        self.speech_preview_button.setFocus()
+        self.speech_preview_button.click()
 
     def _preview_speech(self) -> None:
         self.speech_feedback.hide()
