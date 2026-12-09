@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,9 +20,19 @@ class Page:
         self.origin = origin
         self.last_error = ""
 
-    async def evaluate(self, expression):
+    async def evaluate(self, expression, *, motion_preference=None):
         async with asyncio.timeout(5), self.session.ws_connect(self.websocket_url, origin=self.origin) as ws:
             await ws.send_json({"id": 0, "method": "Runtime.enable"})
+            if motion_preference is not None:
+                await ws.send_json({"id": 2, "method": "Emulation.setEmulatedMedia", "params": {
+                    "features": [{"name": "prefers-reduced-motion", "value": motion_preference}]
+                }})
+                while True:
+                    override = await ws.receive_json()
+                    if override.get("id") == 2:
+                        if "error" in override:
+                            raise RuntimeError(override["error"])
+                        break
             await ws.send_json({"id": 1, "method": "Runtime.evaluate", "params": {
                 "expression": expression, "returnByValue": True, "awaitPromise": True,
             }})
@@ -41,7 +52,7 @@ class Page:
                     raise RuntimeError(reply["error"])
                 result = reply["result"]
                 if "exceptionDetails" in result:
-                    raise RuntimeError(result["exceptionDetails"])
+                    raise RuntimeError(f"{result['exceptionDetails']}; page error: {self.last_error}")
                 return result["result"].get("value")
             raise aiohttp.ClientConnectionError("WebEngine closed the debug connection")
 
@@ -127,7 +138,7 @@ class PackagedWindows:
                                stdout=subprocess.DEVNULL, check=False, timeout=10)
                 self.process.wait(timeout=5)
             if exc_type is not None and self.log.is_file():
-                print(self.log.read_text(encoding="utf-8", errors="replace")[-4000:])
+                print(self.log.read_text(encoding="utf-8", errors="replace")[-4000:], file=sys.stderr)
         finally:
             if self.session is not None:
                 await self.session.close()

@@ -117,14 +117,32 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
         };
         const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
         const layers = () => [...document.querySelectorAll('.dmj-effect-layer')];
-        const assert = (condition, message) => { if (!condition) throw Error(message); };
+        const slots = () => [...document.querySelectorAll('.dmj-slot[data-dmj-paid-key]')];
+        const matchMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const assert = (condition, message) => {
+            if (condition) return;
+            const bounds = el => [el.tagName, el.id || el.className, el.offsetWidth, el.offsetHeight,
+                                  Math.round(el.getBoundingClientRect().top), getComputedStyle(el).overflow];
+            const cards = slots().map(el => {
+                const path = [];
+                for (let p = el; p; p = p.parentElement) path.push(bounds(p));
+                return [el.dataset.dmjPaidKey, path];
+            });
+            throw Error(message + ' ' + JSON.stringify({hidden:document.hidden, reduced:matchMotion(),
+                motion:document.documentElement.dataset.dmjEventMotion, cards,
+                layers:layers().map(el => [el.dataset.kind, el.dataset.scope, el.dataset.intensity])}));
+        };
+        await paint();
+        assert(!matchMotion() && document.documentElement.dataset.dmjEventMotion === 'standard',
+               'expected standard event motion');
         const reset = () => window.dispatchEvent(new Event('dmj-reset'));
         reset();
         dispatch('ready', {}, {online:true});
         const deadline = Date.now() + 5000;
         dispatch('gift', {id:'free', paid:false, count:1, price:1000000}, {noticeEndsAt:deadline});
         await paint();
-        assert(!layers().length, 'free gift produced an event layer');
+        assert(slots().some(el => el.getBoundingClientRect().height > 0) && !layers().length,
+               'expected a visible free gift without an event layer');
         const sc = {scId:'first', amount:1000, text:'visible paid check'};
         dispatch('sc', sc);
         await paint();
@@ -167,10 +185,32 @@ async def check_paid_effects(page, *, plain_background: bool) -> None:
         await paint();
         assert(!layers().length, 'snapshot replay triggered an effect');
         return scope;
-    })()""")
+    })()""", motion_preference="no-preference")
     expected = "card" if plain_background else "scene"
     if result != expected:
         raise RuntimeError(f"Expected OBS event scope {expected}, got {result}")
+
+    # Exercise the OS setting separately using the same real WebEngine page and theme.
+    reduced = await page.evaluate("""(async () => {
+        const paint = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        await paint();
+        const instanceId = 'reduced-motion-check';
+        window.dispatchEvent(new Event('dmj-reset'));
+        for (const frame of [{type:'ready', online:true}, {type:'sc', data:{
+            scId:'reduced', amount:1000, text:'reduced motion SC'
+        }}]) {
+            const detail = {version:1, instanceId, serverTime:Date.now(), receivedAt:Date.now(), ...frame};
+            window.dispatchEvent(new CustomEvent('dmj-frame', {detail}));
+        }
+        await paint();
+        const slot = document.querySelector('.dmj-slot[data-dmj-paid-key]');
+        return matchMedia('(prefers-reduced-motion: reduce)').matches &&
+            document.documentElement.dataset.dmjEventMotion === 'off' &&
+            slot?.getBoundingClientRect().height > 0 && slot.textContent.includes('reduced motion SC') &&
+            !document.querySelector('.dmj-effect-layer');
+    })()""", motion_preference="reduce")
+    if not reduced:
+        raise RuntimeError("Expected a visible SC card with animation disabled by reduced motion")
 
 
 async def check_windows(executable: Path, *, landscape: bool, plain_background: bool) -> None:
