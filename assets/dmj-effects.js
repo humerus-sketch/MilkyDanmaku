@@ -96,8 +96,23 @@
     if (!m.stableEvent || (m.comboUpdate && !m.comboUpgrade)) return 0;
     if (m.type === 'guard') return ({1:5, 2:4, 3:2})[m.guardLevel] || 0;
     if (m.type === 'sc') return m.amount >= 1000 ? 3 : 1;
-    if (m.type === 'gift' && m.paidGift) return m.amount >= 1000 ? 3 : m.amount >= 50 ? 1 : 0;
+    if (m.type === 'gift' && m.paidGift) {
+      const amount = m.comboAmount ?? m.amount;
+      return amount >= 1000 ? 3 : amount >= 50 ? 1 : 0;
+    }
     return 0;
+  }
+  function updateCombo(m) {
+    if (!active || active.message.key !== m.key || m.type !== 'gift' || !m.comboGroup) return;
+    active.message = m;
+    const count = m.comboCount;
+    if (!count || (String(count) === '1' && !m.comboUpdate)) return;
+    if (!active.counter) {
+      active.counter = document.createElement('span');
+      active.counter.className = 'dmj-effect-combo';
+      active.layer.append(active.counter);
+    }
+    active.counter.textContent = (m.giftName ? m.giftName + ' ' : '') + '×' + count;
   }
   function show(m, rank, card) {
     const slot = target(card);
@@ -119,6 +134,7 @@
     active = {message:m, rank, layer, start:Date.now(), until:Date.now() + durationMs, timer:setTimeout(stopVisual, durationMs)};
     hooks.play({message:m, kind:m.type, intensity:layer.dataset.intensity, durationMs,
       comboUpdate:m.comboUpdate}, layer);
+    updateCombo(m);
   }
   function flush() {
     scheduled = false;
@@ -127,18 +143,24 @@
     fresh.clear();
     if (!hooks || document.hidden) return;
     let best, sound;
+    const currentGifts = new Map();
     for (const m of batch) {
       const now = Date.now();
       if (deadline(m) <= now || (m.receivedAt != null && now - m.receivedAt > 1000)) continue;
       const card = cardFor(m);
       if (!card) continue;
+      if (m.comboGroup) currentGifts.set(m.key, m);
       const rank = priority(m);
       if (rank && (!best || rank >= best.rank)) best = {m, card, rank};
       const audible = m.stableEvent && !m.comboUpdate &&
         (m.type === 'sc' || (m.type === 'guard' && rank) || (m.type === 'gift' && m.paidGift));
       if (audible && (!sound || rank >= sound.rank)) sound = {m, rank};
     }
-    if (best && mode() !== 'off' && (!active || best.rank >= active.rank)) show(best.m, best.rank, best.card);
+    if (best && mode() !== 'off' && (!active || best.rank >= active.rank)) {
+      // Multiple receipts can arrive before one paint. Preserve the triggered tier
+      // while showing the same latest total as the card.
+      show(currentGifts.get(best.m.key) || best.m, best.rank, best.card);
+    }
     if (!obs && hooks.sound && sound && (!sounding || sound.rank >= sounding.rank)) {
       stopSound();
       hooks.sound(sound.m);
@@ -164,7 +186,10 @@
       if (m.key === sounding?.message.key) stopSound();
     },
     status(frame) { if (frame.online === false || (frame.transport && !['ready','status','connected'].includes(frame.transport))) cancel(); },
-    upsert:checkVisibleEffect,
+    upsert(m) {
+      if (!m.replay && !m.history && !m.quiet) updateCombo(m);
+      checkVisibleEffect();
+    },
     live(m) {
       if (m.type === 'interaction-end') { cancel(); return; }
       if (hooks && ['gift', 'guard', 'sc'].includes(m.type)) { fresh.set(m.eventKey || m.key, m); schedule(); }
@@ -179,7 +204,15 @@
       if (!document.getElementById('dmj-effect-style')) {
         const style = document.createElement('style');
         style.id = 'dmj-effect-style';
-        style.textContent = '.dmj-effect-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;isolation:isolate}.dmj-effect-layer *{pointer-events:none}';
+        style.textContent = `
+          .dmj-effect-layer{position:absolute;inset:0;overflow:hidden;pointer-events:none;isolation:isolate}
+          .dmj-effect-layer *{pointer-events:none}
+          .dmj-effect-layer .dmj-effect-combo{
+            position:absolute;inset-block-start:6px;inset-inline-end:8px;z-index:2;
+            max-width:calc(100% - 16px);box-sizing:border-box;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+            padding:2px 8px;border-radius:8px;background:rgba(15,18,28,.85);color:#fff;
+            font:700 14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+          }`;
         document.head.append(style);
       }
       applyMode();

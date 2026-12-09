@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..config import BehaviorConfig
 from ..feeds.dmj_history import sequence_number
 from ..message_filter import MessageFilter
+from .gift_combo import GiftCombos
 
 
 @dataclass
@@ -56,6 +57,7 @@ class PageScene(QObject):
         self._entries: OrderedDict[tuple[str, str], _Entry] = OrderedDict()
         self._recalled: OrderedDict[str, None] = OrderedDict()
         self._order = 0
+        self._gift_combos = GiftCombos()
         self._pin_key: tuple[str, str] | None = None
         self._pin_frame: dict | None = None
         self._gift_key: tuple[str, str] | None = None
@@ -73,6 +75,7 @@ class PageScene(QObject):
         self.live_interrupted.emit()
         self.set_pin("")
         self._entries.clear()
+        self._gift_combos.clear()
         self._gift_key = None
         self._max_sequence = 0
         self._bytes = 0
@@ -89,6 +92,7 @@ class PageScene(QObject):
         if rules == self._filter:
             return
         self._filter = rules
+        self._gift_combos.interrupt()
         self.live_interrupted.emit()
         if self._pin_frame is not None and self.pinned_frame() is None:
             self.set_pin("")
@@ -115,6 +119,7 @@ class PageScene(QObject):
         return self._filter.apply(self._pin_frame) if self._pin_frame is not None else None
 
     def transport(self, state: str) -> None:
+        self._gift_combos.interrupt()
         if self.status.get("transport") == state and self.status.get("online") is False:
             return
         self.live_interrupted.emit()
@@ -125,11 +130,18 @@ class PageScene(QObject):
 
     def snapshot(self) -> list[dict]:
         now = time.monotonic()
-        frames = ([self.status] if self.status else []) + [
-            shown for e in self._entries.values() if (e.expires is None or e.expires > now)
-            and (shown := self._filter.apply(e.frame)) is not None
-        ]
-        return [dict(frame, replay=True) for frame in frames]
+        frames = [dict(self.status, replay=True)] if self.status else []
+        for key, entry in self._entries.items():
+            if entry.expires is not None and entry.expires <= now:
+                continue
+            shown = self._filter.apply(entry.frame)
+            if shown is None:
+                continue
+            restored = dict(shown, replay=True)
+            if key != self._gift_key and restored.get("type") in ("gift", "guard"):
+                restored.pop("noticeEndsAt", None)
+            frames.append(restored)
+        return frames
 
     def accept(self, frame: dict) -> None:
         kind = frame.get("type")
@@ -139,6 +151,8 @@ class PageScene(QObject):
         if kind in ("ready", "status"):
             if instance != self.instance_id:
                 self.clear(new_instance=instance)
+            if kind == "ready" or frame.get("online") is False:
+                self._gift_combos.interrupt()
             since = self.status.get("connectedSince")
             if kind == "ready" or since is None:
                 since = int(time.time() * 1000)
@@ -152,6 +166,8 @@ class PageScene(QObject):
         data = frame.get("data")
         if not isinstance(data, dict):
             return
+        if kind in ("live-start", "live-end", "interaction-end") and not frame.get("history"):
+            self._gift_combos.interrupt()
         if kind == "interaction-end" and not frame.get("history"):
             self.live_interrupted.emit()
         if kind == "sc-delete":
@@ -162,6 +178,8 @@ class PageScene(QObject):
             return
 
         event_id = _identifier(data.get("id"))
+        if kind == "gift" and self._gift_combos.seen(event_id):
+            return
         self._order += 1
         key = (kind, event_id) if event_id else ("arrival", str(self._order))
         seq = sequence_number(data.get("sequence")) if kind in ("chat", "chat-mirror") else 0
@@ -197,7 +215,7 @@ class PageScene(QObject):
                 prior = self._pin_frame
             token = prior["pinToken"] if prior else str(self._order)
             frame = dict(frame, pinToken=token)
-        live_gift = kind in ("gift", "guard") and not frame.get("history")
+        live_gift = kind in ("gift", "guard") and not frame.get("history") and not frame.get("replay")
         if live_gift:
             frame = dict(frame, noticeEndsAt=received + 5000)
         shown = self._filter.apply(frame)
@@ -209,11 +227,22 @@ class PageScene(QObject):
                 self._bytes -= self._entries.pop(key).size
                 self.refreshed.emit()
             return
+        if kind == "gift":
+            combo = None
+            if live_gift and old is None:
+                combo = self._gift_combos.accept(frame, f"{self.generation}/{self._order}", time.monotonic())
+                if combo == {}:
+                    return
+                if combo:
+                    key = ("gift-combo", combo["key"])
+            frame = dict(frame, giftCombo=combo)
+            shown = dict(shown, giftCombo=combo)
         if live_gift:
             self._gift_key = key
         if key == self._pin_key:
             self._pin_frame = frame
             self.pin_changed.emit()
+        replaced = self._entries.get(key)
         size = len(json.dumps(frame, ensure_ascii=True, separators=(",", ":")))
         entry = _Entry(frame, size, seq, expires)
         history = bool(frame.get("history"))
@@ -246,7 +275,7 @@ class PageScene(QObject):
         else:
             self._entries[key] = entry
         self._max_sequence = max(self._max_sequence, seq)
-        self._bytes += size - (old.size if old else 0)
+        self._bytes += size - (replaced.size if replaced else 0)
         byte_limit_hit = False
         removed_existing = False
         while len(self._entries) > 200 or self._bytes > 4 * 1024 * 1024:

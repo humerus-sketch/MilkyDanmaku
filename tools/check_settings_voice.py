@@ -42,7 +42,7 @@ async def check_preview(executable: Path) -> None:
     drop_restore_privilege()
     arguments = ("--debug", "--preview-japanese")
     async with PackagedWindows(executable, "gemini", arguments=arguments) as windows:
-        async with asyncio.timeout(60):
+        async with asyncio.timeout(120):
             while windows.process.poll() is None:
                 log = windows.log.read_text(encoding="utf-8") if windows.log.exists() else ""
                 match = re.search(r"Japanese speech PCM: rate=(\d+) frames=(\d+) peak=(\d+)", log)
@@ -52,7 +52,7 @@ async def check_preview(executable: Path) -> None:
                     raise RuntimeError(f"Settings preview failed: {error.group(1)}")
                 if match and (no_device or "Japanese speech preview playback completed" in log):
                     rate, frames, peak = map(int, match.groups())
-                    if not (8_000 <= rate <= 96_000 and 0.5 <= frames / rate <= 20 and 128 < peak <= 32768):
+                    if not (rate == 24_000 and 0.5 <= frames / rate <= 20 and 128 < peak <= 32768):
                         raise RuntimeError(f"Invalid settings preview PCM: {match.group()}")
                     output = "no default audio device" if no_device else "Qt playback completed"
                     print(f"Packaged Settings preview: {frames / rate:.2f}s of non-silent PCM, "

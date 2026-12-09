@@ -34,51 +34,65 @@
       return url.href;
     } catch { return ''; }
   }
-  function giftAmount(data) {
-    if ([false, 0, '0', 'false'].includes(data.paid)) return null;
+  function giftAmount(data, raw) {
+    const paid = data.paid ?? raw.paid;
+    if ([false, 0, '0', 'false'].includes(paid)) return null;
     const coins = number(data.totalCoin);
     if (coins !== null) return coins / 1000;
-    if (![true, 1, '1', 'true'].includes(data.paid)) return null;
-    const unit = number(data.rPrice) ?? number(data.price);
-    const count = number(data.count);
+    if (![true, 1, '1', 'true'].includes(paid)) return null;
+    const unit = number(data.rPrice ?? raw.r_price) ?? number(data.price ?? raw.price);
+    const count = number(data.count ?? raw.gift_num);
     if (unit === null || count === null) return null;
     const value = number(unit * count);
     return value === null ? null : value / 1000;
   }
-  function giftTier(m) {
-    if (!m.paidGift || !m.amount) return 0;
-    return m.amount >= 1000 ? 2 : m.amount >= 50 ? 1 : 0;
+  function displayCombo(m, key, count, hits, amount, explicit, upgrade) {
+    m.eventKey = m.key;
+    m.key = m.comboGroup = key;
+    m.comboCount = count;
+    m.comboHits = hits;
+    m.comboAmount = amount;
+    m.comboExplicit = explicit;
+    m.comboUpdate = hits > 1;
+    m.comboUpgrade = upgrade;
   }
-  function trackCombo(m) {
-    if (m.type !== 'gift' || !m.stableEvent) return;
+  function trackCombo(m, frame) {
+    if (m.type !== 'gift' || m.history) return;
+    if ('giftCombo' in frame) {
+      const g = record(frame.giftCombo), count = id(g.count);
+      if (!id(g.key) || !/^\d{1,64}$/.test(count) || !Number.isSafeInteger(g.hits) || g.hits < 1) return;
+      const key = JSON.stringify([m.instanceId, 'gift-combo', g.key]);
+      if (rows.get(key)?.comboHits >= g.hits) return false;
+      displayCombo(m, key, count, g.hits, number(g.amount), g.explicit === true, g.upgrade === true);
+      return;
+    }
+
+    // Older hosts and standalone pages may deliver the official cumulative fields directly.
     const d = m.data, raw = record(m.platform.data);
     const actor = id(raw.open_id) || id(d.openId) || id(raw.uid) || id(d.uid);
-    const combo = id(d.comboId), count = id(d.comboCount);
-    if (!m.source || !actor || actor === '0' || !combo || /^0+$/.test(combo) ||
+    const combo = id(d.comboId), count = id(d.comboCount), gift = id(raw.gift_id) || m.giftName;
+    if (!m.stableEvent || !m.source || !actor || actor === '0' || !gift || !combo || /^0+$/.test(combo) ||
         !/^\d{1,40}$/.test(count) || /^0+$/.test(count)) return;
-    const group = JSON.stringify([m.instanceId, 'gift-combo', m.source, actor, combo, id(raw.gift_id) || m.giftName]);
-    const received = m.receivedAt ?? Date.now(), prev = combos.get(group);
-    const valid = prev && prev.until >= received;
-    const quantity = BigInt(count), tier = giftTier(m);
-    const receipt = m.key, old = rows.get(group);
-    const priorReceipt = comboReceipts.get(receipt);
-    if (priorReceipt && (!priorReceipt.history || m.history)) return false;
-    comboReceipts.set(receipt, {history:m.history});
+    if (comboReceipts.has(m.key)) return false;
+    comboReceipts.set(m.key, true);
     if (comboReceipts.size > 512) comboReceipts.delete(comboReceipts.keys().next().value);
-    // During a snapshot compare with the rows reconstructed so far, not a later live count.
-    if (old && quantity <= BigInt(old.data.comboCount) && !(priorReceipt?.history && !m.history)) return false;
-    if (!m.replay && !m.history && !priorReceipt && valid && quantity <= prev.count) return false;
-    m.eventKey = receipt;
-    m.key = group;
-    m.comboGroup = group;
-    m.comboUpdate = !!valid || !!old;
-    if (priorReceipt) m.quiet = true;
-    m.comboUpgrade = !!valid && quantity > prev.count && tier > prev.tier && !prev.upgraded;
-    // Replayed older rows cannot rewind a chain or renew its deadline.
-    if (valid && quantity <= prev.count) return;
+    const group = JSON.stringify([m.instanceId, m.source, actor, combo, gift, m.paidGift, m.blindGift]);
+    const received = m.receivedAt ?? Date.now(), cached = combos.get(group);
+    const prev = cached && received >= cached.last && received - cached.last <= 5000 ? cached : null;
+    const qty = BigInt(count), before = prev?.count ?? 0n;
+    if (qty <= before) return false;
+    const delta = id(d.count), coins = m.paidGift && m.amount !== null ? Math.round(m.amount * 1000) : null;
+    let total = prev ? prev.coins : 0;
+    if (total === null || !Number.isSafeInteger(coins) || !/^\d{1,40}$/.test(delta) ||
+        qty - before !== BigInt(delta) || !Number.isSafeInteger(total + coins)) total = null;
+    else total += coins;
+    const value = total !== null ? total / 1000 : m.amount;
+    const tier = m.paidGift && value >= 1000 ? 2 : m.paidGift && value >= 50 ? 1 : 0;
+    const key = prev?.key || JSON.stringify([m.instanceId, 'official-combo', m.key]);
+    const hits = (prev?.hits || 0) + 1;
+    displayCombo(m, key, count, hits, total === null ? null : total / 1000, true, !!prev && tier > prev.tier);
     combos.delete(group);
-    combos.set(group, {count:quantity, tier:Math.max(tier, valid ? prev.tier : 0),
-      upgraded:m.comboUpgrade || (valid && prev.upgraded), until:received + 60000});
+    combos.set(group, {key, count:qty, hits, coins:total, tier:Math.max(prev?.tier || 0, tier), last:received});
     if (combos.size > 256) combos.delete(combos.keys().next().value);
   }
   function present(f) {
@@ -97,33 +111,34 @@
     const worn = ![false, 0, '0'].includes(raw.fans_medal_wearing_status);
     let amount = null;
     if (f.type === 'sc') amount = number(d.amount);
-    if (f.type === 'gift') amount = giftAmount(d);
+    if (f.type === 'gift') amount = giftAmount(d, raw);
     if (f.type === 'guard' && number(d.price) !== null) amount = number(d.price) / 1000;
     const endsAt = number(d.endsAt) || (number(raw.end_time) || 0) * 1000 || null;
     const startsAt = number(d.startsAt) || (number(raw.start_time) || 0) * 1000 || null;
     const translations = record(d.translations);
     const source = text(d.source) || (platform.cmd ? 'OFFICIAL' : '');
-    const blind = d.blindGift;
+    const blind = d.blindGift ?? raw.blind_gift;
     const blindGift = blind != null && ![false, 0, '0', 'false'].includes(blind) &&
       !(typeof blind === 'object' && [false, 0, '0', 'false'].includes(blind.status));
-    const paid = [true, 1, '1', 'true'].includes(d.paid) ||
+    const paid = [true, 1, '1', 'true'].includes(d.paid ?? raw.paid) ||
       (source === 'BLIVECHAT' && d.paid == null && number(d.totalCoin) > 0);
     return {
       key: JSON.stringify([f.instanceId, ...key]), type: f.type, instanceId: f.instanceId,
       serverTime: f.serverTime, receivedAt: number(f.receivedAt),
       history: f.history === true, replay: f.replay === true, data: d, platform,
       source, blindGift, stableEvent: key[0] !== 'arrival', paidGift: f.type === 'gift' && paid && !blindGift,
+      comboGroup: null, comboCount: null, comboHits: 0, comboAmount: null, comboExplicit: false,
       comboUpdate: false, comboUpgrade: false,
       name: hiddenAuthor ? '' : text(d.name ?? raw.uname ?? profile.uname),
       text: text(d.text), translation: text(d.translation), translations,
       displayTranslation: text(f.displayTranslation), pinToken: chat ? text(f.pinToken) : '',
       avatar: hiddenAuthor ? '' : image(d.avatar ?? raw.uface ?? profile.uface),
-      emojiImgUrl: image(d.emojiImgUrl), giftName: text(d.giftName) || text(d.text),
+      emojiImgUrl: image(d.emojiImgUrl), giftName: text(d.giftName ?? raw.gift_name) || text(d.text),
       giftIcon: image(d.giftIcon || raw.gift_icon), guardUnit: text(d.unit ?? raw.guard_unit),
       medalName: !hiddenAuthor && worn ? text(raw.fans_medal_name) : '',
       medalLevel: !hiddenAuthor && worn ? number(raw.fans_medal_level) : null,
       guardLevel: hiddenAuthor ? null : number(d.level ?? raw.guard_level),
-      count: number(d.count), amount,
+      count: number(d.count ?? (f.type === 'gift' ? raw.gift_num : null)), amount,
       scId: f.type === 'sc' ? scId : '',
       startsAt, endsAt, displayEndsAt: number(f.displayEndsAt) ?? endsAt,
       noticeEndsAt: number(f.noticeEndsAt)
@@ -145,7 +160,7 @@
     }
   }) });
   function clear(snapshot = false) {
-    if (!snapshot) combos.clear();
+    combos.clear();
     comboReceipts.clear();
     rows.clear();
     currentStatus = null;
@@ -183,7 +198,7 @@
     let previous = rows.get(m.key);
     if (previous && (!previous.history || m.history)) return;
     m.quiet = m.history || m.replay || !!previous;
-    if (trackCombo(m) === false) return;
+    if (!previous && trackCombo(m, frame) === false) return;
     if (m.comboGroup) previous = rows.get(m.key);
     rows.set(m.key, m);
     if (m.noticeEndsAt > Date.now()) latestGift = m.key;
@@ -207,7 +222,11 @@
       subscribe(listener) {
         listeners.add(listener);
         if (currentStatus) listener.status?.(currentStatus);
-        for (const message of rows.values()) listener.upsert?.({...message, replay:true, quiet:true}, null);
+        for (const message of rows.values()) {
+          const restored = {...message, replay:true, quiet:true};
+          if (message.key !== latestGift && ['gift', 'guard'].includes(message.type)) restored.noticeEndsAt = null;
+          listener.upsert?.(restored, null);
+        }
         return () => listeners.delete(listener);
       }
     })

@@ -642,24 +642,18 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     return mk('dm'+gcls(g),`<div class="mi">${e.mirror?'':av(e)}<p class="tx">${meta}<span class="ct">${inlineText(e)}</span>${caption(e)}</p></div>`);
   }
   function rGift(m) {
-    const e=fields(m), d=m.data || {};
-    const paid=m.paidGift;
-    const t=tGift(m.amount,paid && Number.isFinite(m.amount));
-    const value=(paid || m.blindGift) && Number.isFinite(m.amount) ? ui('道具价值 ', 'アイテム価値 ')+yuan(m.amount) : '';
+    const e=fields(m), gift=window.MilkyMessageSections.giftSummary(m);
+    const t=tGift(gift.amount, m.paidGift && Number.isFinite(gift.amount));
+    const value=Number.isFinite(gift.amount) ?
+      (gift.combo ? ui('累计价值 ', '合計価値 ') : ui('道具价值 ', 'アイテム価値 '))+yuan(gift.amount) : '';
     const blind=m.blindGift ? ui('盲盒 · ', 'ブラインドギフト · ') : '';
     const icon=asset(m.giftIcon);
     const name=m.giftName || ui('礼物', 'ギフト');
-    const comboId=d.comboId;
-    const hasId=typeof comboId==='string' ? comboId.trim()!=='' && comboId!=='0' : Number.isSafeInteger(comboId) && comboId>0;
-    const rawCount=d.comboCount;
-    const count=typeof rawCount==='string' && /^\d+$/.test(rawCount) && /[1-9]/.test(rawCount) ? rawCount :
-      Number.isSafeInteger(rawCount) && rawCount>0 ? String(rawCount) : '';
-    const combo=hasId && count!=='';
+    const combo=gift.combo;
     const hit=combo && m.comboUpdate && !m.quiet && !m.replay && !m.history ? ' hit' : '';
-    const qty=combo ? `<div class="cb${hit}"><small>${ui('连击累计', '累計コンボ')}</small><b>${esc(count)}</b></div>` :
-      m.count!=null ? `<div class="cb"><b>×${esc(m.count)}</b></div>` : '';
-    const batch=combo && m.count!=null ? ' ×'+esc(m.count) : '';
-    const node=mk('gf r'+t+(combo?' combo':''),`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="${ui('礼物', 'ギフト')}">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span><span class="pr">${value}</span></div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">${ui('投喂', 'ギフト：')}</span> <b class="gn">${blind}${esc(name)}</b>${batch}</p></div>${qty}</div>`);
+    const qty=combo ? `<div class="cb${hit}"><small>${ui('连击累计', '累計コンボ')}</small><b data-dmj-gift-count data-dmj-combo>×${esc(gift.count)}</b></div>` :
+      gift.count!=null ? `<div class="cb"><b data-dmj-gift-count>×${esc(gift.count)}</b></div>` : '';
+    const node=mk('gf r'+t+(combo?' combo':''),`<div class="mi"><span class="slot">${icon?`<img src="${esc(icon)}" alt="${ui('礼物', 'ギフト')}">`:ico('j'+t)}</span><div class="gb"><div class="gt"><span class="rk">${RN[t]} ${RE[t]}</span>${value ? `<span class="pr" data-dmj-gift-amount>${value}</span>` : ''}</div><p class="gl"><span class="nm">${esc(e.uname)}</span> <span class="vb">${ui('投喂', 'ギフト：')}</span> <b class="gn">${blind}${esc(name)}</b></p></div>${qty}</div>`);
     return node;
   }
   function removeBuff(key) {
@@ -704,7 +698,7 @@ function bump(el, cls){ el.classList.remove(cls); void el.offsetWidth; el.classL
     const m = effect.message;
     const guard = gNum(m.guardLevel);
     const tier = effect.kind === 'guard' ? GT[guard] || 0 :
-      effect.kind === 'sc' ? (Number.isFinite(m.amount) ? tSC(m.amount) : 0) : tGift(m.amount, true);
+      effect.kind === 'sc' ? (Number.isFinite(m.amount) ? tSC(m.amount) : 0) : tGift(m.comboAmount ?? m.amount, true);
     const local = layer.dataset.scope === 'card';
     const art = document.createElement('div');
     art.className = ['cl-fx', effect.kind, effect.intensity, 'r' + tier].join(' ');

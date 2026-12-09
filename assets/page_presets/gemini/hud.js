@@ -344,7 +344,8 @@
     }
     function renderGift(evt) {
       const data = evt.model.data || {};
-      const isHigh = evt.model.paidGift && evt.totalPrice >= 50;
+      const gift = window.MilkyMessageSections.giftSummary(evt.model);
+      const isHigh = evt.model.paidGift && gift.amount >= 50;
       const card = document.createElement('div');
       card.className = `dm-card dm-gift-card ${isHigh ? 'is-high-value is-vip' : ''} px-3 py-2 flex items-center justify-between gap-2 shrink-0`;
       card.style.setProperty('--card-accent', isHigh ? '#FFB800' : '#FF2A85');
@@ -366,24 +367,19 @@
             <div class="dm-user-name font-black ${isHigh ? 'text-amber-300' : 'text-pink-300'} truncate hud-legible">${escapeHtml(evt.uname)}</div>
             <div class="text-[11.5px] text-slate-200 truncate hud-legible">
               ${ui('投喂', 'ギフト：')} <span class="font-black text-white">${escapeHtml(evt.giftName)}</span>
-              ${evt.totalPrice > 0 ? `<span class="text-[10px] text-amber-300/90 ml-1 font-mono">${ui('道具价值 ¥', 'アイテム価値 CN¥')}${money.format(evt.totalPrice)}</span>` : ''}
+              ${Number.isFinite(gift.amount) ? `<span data-dmj-gift-amount class="text-[10px] text-amber-300/90 ml-1 font-mono">${gift.combo ? ui('累计价值 ¥', '合計価値 CN¥') : ui('道具价值 ¥', 'アイテム価値 CN¥')}${money.format(gift.amount)}</span>` : ''}
             </div>
           </div>
         </div>
         <div class="gift-combo-val text-base font-black italic ${isHigh ? 'text-amber-300' : 'text-cyan-300'} shrink-0 hud-legible" style="font-family: var(--dm-font-hud);">
-          <span class="gift-quantity">${evt.count == null ? '' : '×' + escapeHtml(evt.count)}</span>
         </div>
       `;
       if (evt.model.giftIcon) addGiftIcon(card, evt.model.giftIcon);
       const summary = [];
       if (evt.model.blindGift) summary.push(ui('盲盒道具', 'ブラインドギフト'));
-      if (data.totalFreeCoin != null && String(data.totalFreeCoin) !== '0') summary.push(ui('免费瓜子 ', '無料コイン ') + String(data.totalFreeCoin));
-      if (data.comboCount != null || data.comboId) {
-        const combo = document.createElement('span');
-        combo.className = 'gift-combo-count';
-        combo.textContent = data.comboCount == null ? ui('连击', 'コンボ') : ui('连击 ×', 'コンボ ×') + String(data.comboCount);
-        card.querySelector('.gift-combo-val').append(combo);
-      }
+      if (!gift.combo && data.totalFreeCoin != null && String(data.totalFreeCoin) !== '0') summary.push(ui('免费瓜子 ', '無料コイン ') + String(data.totalFreeCoin));
+      const quantity = window.MilkyMessageSections.giftCount(gift, gift.combo ? 'gift-combo-count' : 'gift-quantity');
+      if (quantity) card.querySelector('.gift-combo-val').append(quantity);
       if (summary.length) {
         const detail = document.createElement('div');
         detail.className = 'text-[10px] text-slate-300';
@@ -1035,8 +1031,7 @@ function renderCard(m) {
 function applyCardMotion(card, m, quiet) {
   if (quiet || m.quiet || m.history || m.replay || m.comboUpdate) card.classList.add('dmj-quiet');
   if (m.comboUpdate && !m.history && !m.replay && !m.quiet) {
-    const count = m.data?.comboCount != null ? '.gift-combo-count' : '.gift-quantity';
-    card.querySelector(count)?.classList.add('gemini-combo-update');
+    card.querySelector('[data-dmj-gift-count]')?.classList.add('gemini-combo-update');
   }
 }
 

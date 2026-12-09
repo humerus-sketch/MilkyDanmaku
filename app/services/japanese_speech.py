@@ -1,15 +1,15 @@
-"""Synthesize the streamer's Japanese subtitles locally with the bundled Open JTalk voice."""
+"""Synthesize the streamer's Japanese subtitles locally with the bundled Kokoro Japanese voice."""
 
 from __future__ import annotations
 
 from collections import OrderedDict, deque
 from collections.abc import Hashable
-from contextlib import ExitStack
 from io import BytesIO
 import os
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 from time import monotonic
 import wave
 
@@ -17,25 +17,26 @@ import PySide6
 from PySide6.QtCore import QBuffer, QIODevice, QObject, QProcess, QProcessEnvironment, QTimer, QUrl, Signal
 
 from app.config import resource_dir
-from app.services.voice_workspace import synthesis_workspace
+from app.services.kokoro_voice import PREVIEW_TEXT, REQUIRED_FILES, SAMPLE_RATE, speech_command
 from app.utils.logger import get_logger
 
 
 log = get_logger("speech")
+_SYNTHESIS_TIMEOUT_MS = 90_000
 
 
 def _voice_root() -> Path:
     root = resource_dir()
-    return root / ("assets" if getattr(sys, "frozen", False) else "build") / "japanese_voice"
+    return root / ("assets" if getattr(sys, "frozen", False) else "build") / "kokoro_voice"
 
 
 def _phrases(text: str) -> list[str]:
-    # jsay reads up to 259 bytes per line. Stay within that boundary even for
-    # four-byte Unicode, preferring a natural pause in a long subtitle.
+    # Keep a typical chat together so Kokoro loads once and can use the whole
+    # sentence for prosody. Bound unusually long requests and keep every segment.
     clean = " ".join("".join(c if c.isprintable() else " " for c in text).split())
     if not any(c.isalnum() for c in clean):
         return []
-    return re.findall(r".{1,60}(?:[。、！？!?，, ]|$)|.{1,60}", clean)
+    return re.findall(r".{1,255}(?:[。、！？!?，,;； ]|$)|.{1,256}", clean)
 
 
 def _error_code(error: BaseException) -> str:
@@ -56,7 +57,7 @@ class _VoiceClip(QObject):
         super().__init__(parent)
         self._preview = preview
         self._closed = False
-        self._workspace = ExitStack()
+        self._workspace: TemporaryDirectory | None = None
         self._wav_path: Path | None = None
         self._process = QProcess(self)
         self._process.finished.connect(self._synthesized)
@@ -70,30 +71,25 @@ class _VoiceClip(QObject):
 
     def start(self, text: str) -> None:
         voice = _voice_root()
-        required = ("bin/jsay.exe", "bin/jtalk.dll", "dic_utf_8/sys.dic", "voice/mei/mei_normal.htsvoice")
-        for resource in required:
+        for resource in REQUIRED_FILES:
             if not (voice / resource).is_file():
                 self._fail("voice", Path(resource).name)
                 return
         try:
-            working, executable = self._workspace.enter_context(synthesis_workspace(voice))
-            # The upstream file reader accepts UTF-8 with a BOM. Using a file also
-            # works in a frozen windowed app, without console or pipe semantics.
-            (working / "speech.txt").write_bytes((text + "\n").encode("utf-8-sig"))
+            self._workspace = TemporaryDirectory(prefix="milky-speech-", ignore_cleanup_errors=True)
         except OSError as error:
             self._fail("workspace", _error_code(error))
             return
-
+        self._wav_path = Path(self._workspace.name) / "speech.wav"
+        command = speech_command(voice, text, self._wav_path)
         env = QProcessEnvironment.systemEnvironment()
-        root = resource_dir()
         qt_dir = Path(PySide6.__file__).resolve().parent
-        env.insert("PATH", os.pathsep.join((str(root), str(qt_dir), env.value("PATH"))))
+        env.insert("PATH", os.pathsep.join((str(resource_dir()), str(qt_dir), env.value("PATH"))))
         self._process.setProcessEnvironment(env)
-        self._wav_path = working / "speech.wav"
-        self._process.setWorkingDirectory(str(working))
-        self._process.setProgram(str(executable))
-        self._process.setArguments(["-v", "mei_normal", "-f", "speech.txt", "-o", "speech.wav"])
-        self._timer.start(30_000)
+        self._process.setWorkingDirectory(str(voice / "bin"))
+        self._process.setProgram(command[0])
+        self._process.setArguments(command[1:])
+        self._timer.start(_SYNTHESIS_TIMEOUT_MS)
         self._process.start()
 
     def _process_error(self, error: QProcess.ProcessError) -> None:
@@ -105,7 +101,7 @@ class _VoiceClip(QObject):
 
     def _timed_out(self) -> None:
         if self._player is None:
-            self._fail("timeout", "30 s")
+            self._fail("timeout", f"{_SYNTHESIS_TIMEOUT_MS // 1000} s")
         else:
             self._fail("output", "playback timeout")
 
@@ -116,8 +112,11 @@ class _VoiceClip(QObject):
         if code or status != QProcess.ExitStatus.NormalExit:
             detail = f"{status.name} 0x{code & 0xffffffff:08X}"
             stderr = bytes(self._process.readAllStandardError())
-            if b"OpenJTalk Initialization" in stderr:
-                detail += " OpenJTalk init"
+            # Some emoji-only or unsupported text can yield no Japanese phonemes.
+            # Skip that live segment without stopping other messages in the queue.
+            if not self._preview and b"error: nothing to synthesize" in stderr.splitlines():
+                self.finished.emit()
+                return
             self._fail("engine", detail)
             return
         try:
@@ -125,7 +124,7 @@ class _VoiceClip(QObject):
             with wave.open(BytesIO(wav), "rb") as reader:
                 rate, count = reader.getframerate(), reader.getnframes()
                 if (reader.getcomptype() != "NONE" or reader.getsampwidth() != 2
-                        or reader.getnchannels() != 1 or not 8000 <= rate <= 96000 or not count):
+                        or reader.getnchannels() != 1 or rate != SAMPLE_RATE or not count):
                     self._fail("wav", "PCM format")
                     return
                 if self._preview:
@@ -193,7 +192,8 @@ class _VoiceClip(QObject):
         if self._process.state() != QProcess.ProcessState.NotRunning:
             self._process.kill()
             self._process.waitForFinished(1000)
-        self._workspace.close()
+        if self._workspace is not None:
+            self._workspace.cleanup()
         self.deleteLater()
 
 
@@ -229,7 +229,7 @@ class JapaneseSpeech(QObject):
         self._last_error = None
         self._retry_after = 0.0
         self._current = self._PREVIEW
-        self._phrases.append("こんにちは。日本語の読み上げを確認しています。")
+        self._phrases.append(PREVIEW_TEXT)
         self._dispatch.start(0)
 
     def enqueue(self, key: Hashable, text: str) -> None:

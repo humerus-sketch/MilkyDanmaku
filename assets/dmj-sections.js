@@ -13,6 +13,21 @@
     return node;
   }
 
+  function giftSummary(m) {
+    // A first ordinary batch already has a stable group key so its next receipt can update it.
+    const combo = Boolean(m.comboGroup && (m.comboHits > 1 || m.comboExplicit));
+    return {combo, count: m.comboCount ?? m.count, amount: combo ? m.comboAmount : m.amount};
+  }
+
+  function giftCount(gift, className) {
+    if (gift.count == null) return null;
+    const label = gift.combo ? t('连击 ×', 'コンボ ×') : '×';
+    const node = element('span', className, label + gift.count);
+    node.dataset.dmjGiftCount = '';
+    if (gift.combo) node.dataset.dmjCombo = '';
+    return node;
+  }
+
   function pinButton(key) {
     const button = element('button', 'dmj-pin-action', key ? t('置顶', '固定') : t('取消置顶', '固定解除'));
     button.type = 'button';
@@ -63,7 +78,8 @@
         return;
       }
       if (previous?.message === m && previous.others === others) return;
-      const node = element('div', 'dmj-slot');
+      const sameCombo = slot === 'gift' && m.comboGroup && previous?.message.key === m.key;
+      const node = sameCombo ? previous.node : element('div', 'dmj-slot');
       if (slot === 'pin' || others > 0) {
         const label = element('div', 'dmj-fixed-label', slot === 'pin' ? t('置顶弹幕', '固定コメント') : t('醒目留言 +', 'スーパーチャット +') + others);
         if (slot === 'pin' && !obs) label.append(pinButton(null));
@@ -72,13 +88,17 @@
       if (isPaid(m)) node.dataset.dmjPaidKey = m.key;
       const quiet = slot === 'pin' || m.quiet || m.history || m.replay ||
         (slot === 'sc' && (!freshScs.has(m.key) || previous?.message.key === m.key));
-      node.append(renderCard(m, quiet));
-      if (previous) previous.node.replaceWith(node);
+      const card = renderCard(m, quiet);
+      if (sameCombo) previous.card.replaceWith(card);
       else {
-        const next = slot === 'pin' ? deck.firstChild : slot === 'sc' ? slots.get('gift')?.node : null;
-        deck.insertBefore(node, next || null);
+        node.append(card);
+        if (previous) previous.node.replaceWith(node);
+        else {
+          const next = slot === 'pin' ? deck.firstChild : slot === 'sc' ? slots.get('gift')?.node : null;
+          deck.insertBefore(node, next || null);
+        }
       }
-      slots.set(slot, {node, message:m, others});
+      slots.set(slot, {node, card, message:m, others});
     }
 
     function tick() {
@@ -163,5 +183,5 @@
       }
     };
   }
-  Object.defineProperty(window, 'MilkyMessageSections', {value:Object.freeze({mount})});
+  Object.defineProperty(window, 'MilkyMessageSections', {value:Object.freeze({mount, giftSummary, giftCount})});
 })();

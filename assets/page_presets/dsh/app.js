@@ -78,7 +78,7 @@
 
   function eventText(m) {
     switch (m.type) {
-      case 'gift': return (m.giftName || t('礼物', 'ギフト')) + (m.count != null ? ' ×' + m.count : '');
+      case 'gift': return m.giftName || t('礼物', 'ギフト');
       case 'guard': return (guardNames[m.guardLevel] || '大航海') + (m.count != null ? ' ×' + m.count + m.guardUnit : '');
       case 'like': return (m.text || t('点赞', 'いいね')) + (m.count != null ? ' ×' + m.count : '');
       case 'live-start':
@@ -91,6 +91,7 @@
   function card(m, animate) {
     const isChat = m.type === 'chat' || m.type === 'chat-mirror';
     const isSc = m.type === 'sc';
+    const gift = m.type === 'gift' ? window.MilkyMessageSections.giftSummary(m) : null;
     const row = element('article', isChat ? 'msg' : (isSc ? 'event event--sc' : 'event event--gift'));
     row.dataset.event = m.type;
     if (m.type === 'guard') row.dataset.rank = guardStyles[m.guardLevel] || 'unknown';
@@ -126,12 +127,13 @@
     body.append(metadata(m));
     const line = element('p', isChat ? 'msg__text' : 'event__line', eventText(m));
     if (m.type === 'gift' && m.blindGift) line.append(document.createTextNode(t(' · 盲盒', ' · ミステリーボックス')));
-    const combo = m.type === 'gift' ? String(m.data.comboCount ?? '') : '';
-    if (/^[1-9]\d*$/.test(combo)) {
-      const meter = element('span', 'combo-meter', t('连击 ', 'コンボ ') + combo);
-      // The ticks saturate at six. The label always preserves the exact decimal count.
-      meter.style.setProperty('--ticks', combo.length > 1 ? 6 : Math.min(6, Number(combo)));
-      line.append(meter);
+    if (gift) {
+      const quantity = window.MilkyMessageSections.giftCount(gift, gift.combo ? 'combo-meter' : '');
+      if (quantity) {
+        // Only the decorative meter is capped. The visible quantity remains exact.
+        if (gift.combo) quantity.style.setProperty('--ticks', String(gift.count).length > 1 ? 6 : Math.min(6, Number(gift.count)));
+        line.append(' ', quantity);
+      }
     }
     appendIf(line, picture(m.emojiImgUrl, 'dmj-emote', t('表情', '絵文字')));
     body.append(line);
@@ -143,9 +145,13 @@
       body.append(countdown);
     }
     row.append(body);
-    if (!isSc && Number.isFinite(m.amount)) {
+    const amount = gift ? gift.amount : m.amount;
+    if (!isSc && Number.isFinite(amount)) {
       const value = element('div', 'event__value');
-      value.append(element('small', '', t('价值', 'アイテム価値')), element('b', '', money.format(m.amount)));
+      const formatted = element('b', '', money.format(amount));
+      if (gift) formatted.dataset.dmjGiftAmount = '';
+      const label = gift?.combo ? t('累计价值', '合計価値') : t('价值', 'アイテム価値');
+      value.append(element('small', '', label), formatted);
       row.append(value);
     }
     return row;
@@ -275,9 +281,13 @@
       const info = element('div', 'squad__info');
       const name = element('div', 'squad__name');
       name.append(element('b', '', m.name || labels[m.type]));
-      info.append(name, element('small', '', m.giftName || labels[m.type]));
+      const gift = m.type === 'gift' ? window.MilkyMessageSections.giftSummary(m) : null;
+      const item = element('small', '', m.giftName || labels[m.type]);
+      if (gift?.combo) item.append(' ', t('连击 ×', 'コンボ ×') + gift.count);
+      info.append(name, item);
       row.append(element('span','squad__rank', String(i + 1).padStart(2,'0')), avatar, info);
-      if (Number.isFinite(m.amount)) row.append(element('span','squad__score', money.format(m.amount)));
+      const amount = gift ? gift.amount : m.amount;
+      if (Number.isFinite(amount)) row.append(element('span','squad__score', money.format(amount)));
       list.append(row);
     });
     updateTitle();

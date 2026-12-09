@@ -72,10 +72,16 @@
         const img = makeElement('img', 'dmj-emote'); img.src = m.giftIcon; img.alt = ''; line.append(img);
       }
       line.append(document.createTextNode(t('送出 ', 'ギフト：')), makeElement('strong', 'gift-name', m.giftName || t('礼物', 'ギフト')));
-      if (m.count !== null) line.append(makeElement('span', 'gift-count', ' ×' + m.count));
-      if (m.amount !== null) line.append(document.createTextNode(t(' · 道具价值 ¥', ' · アイテム価値 CN¥') + m.amount));
+      const gift = window.MilkyMessageSections.giftSummary(m);
+      const quantity = window.MilkyMessageSections.giftCount(gift, 'gift-count');
+      if (quantity) line.append(' ', quantity);
+      if (Number.isFinite(gift.amount)) {
+        const label = gift.combo ? t(' · 累计价值 ¥', ' · 合計価値 CN¥') : t(' · 道具价值 ¥', ' · アイテム価値 CN¥');
+        const amount = makeElement('span', '', label + gift.amount);
+        amount.dataset.dmjGiftAmount = '';
+        line.append(amount);
+      }
       if (m.blindGift) line.append(document.createTextNode(t(' · 盲盒', ' · ミステリーボックス')));
-      if (m.data.comboCount != null) line.append(document.createTextNode(t(' · 连击 ', ' · コンボ ') + m.data.comboCount));
     } else if (m.type === 'guard') {
       const rank = ({1:t('总督', '総督'),2:'提督',3:t('舰长', '艦長')})[m.guardLevel] || '大航海';
       article.dataset.rank = ({1:'governor', 2:'admiral', 3:'captain'})[m.guardLevel] || 'unknown';

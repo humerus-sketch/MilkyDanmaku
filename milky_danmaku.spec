@@ -73,9 +73,9 @@ if sys.platform == "win32":
     # PySide6 ships matching x64 VC libraries. Put them beside the child executable
     # so the voice also runs on PCs without a system-wide VC redistributable.
     qt_dir = Path(find_spec("PySide6").origin).parent
-    binaries.extend((str(qt_dir / name), "assets/japanese_voice/bin") for name in VOICE_RUNTIME_DLLS)
+    binaries.extend((str(qt_dir / name), "assets/kokoro_voice/bin") for name in VOICE_RUNTIME_DLLS)
     datas.extend(prepare(ROOT))
-    datas.append((str(ROOT / "assets/japanese_voice_licenses"), "assets/japanese_voice/licenses"))
+    datas.append((str(ROOT / "assets/kokoro_licenses"), "assets/kokoro_voice/licenses"))
 
 icon_path = ROOT / "assets" / "icon.ico"
 png_path = ROOT / "assets" / "icon.png"
