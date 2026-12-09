@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
 
 from PySide6.QtCore import QEvent, QObject, QTimer
@@ -23,8 +24,10 @@ from .i18n import get_language, set_language, tr
 from .page_presets import DEFAULT_PRESET_ID, resolve_page_preset
 from .services.binding_service import BindingService
 from .services.chat_explanations import ChatExplanations
+from .services.client_updates import ClientUpdates
 from .services.feed_service import FeedService
 from .services.japanese_speech import JapaneseSpeech
+from .services.update_installer import confirm_updated_startup
 from .ui.page_preferences import PagePreferences
 from .ui.page_scene import PageScene
 from .ui.hotkeys import HotkeyManager
@@ -55,6 +58,9 @@ class MilkyApplication(QObject):
         self._status_params: dict = {}
         self.speech = JapaneseSpeech(self)
         self.explanations = ChatExplanations(load_google_ai_key, self)
+        self.updates = ClientUpdates(self)
+        updatable = sys.platform == "win32" and getattr(sys, "frozen", False)
+        self._update_view = ("idle" if updatable else "unsupported", "", -1, "")
         self.scene = PageScene(self)
         self.scene.set_behavior(self.cfg.behavior)
         self.page_preferences = PagePreferences(self.store.home, self)
@@ -93,12 +99,14 @@ class MilkyApplication(QObject):
         # 推流窗口依赖主窗已经布局好（排版坐标按主窗视图算）
         self._sync_stream_window()
         self.start_feed()
+        QTimer.singleShot(0, self._confirm_updated_startup)
         if preview_japanese:
             QTimer.singleShot(0, lambda: self.open_settings().play_speech_preview())
         elif not self.cfg.feed.binding_room and not self.cfg.feed.token.strip():
             QTimer.singleShot(0, self.open_settings)
 
     def _wire(self) -> None:
+        self.updates.changed.connect(self._on_update_changed)
         self.binding.changed.connect(self._on_binding_state)
         self.binding.received.connect(self._on_binding_received)
         self.feed.frame_received.connect(self.scene.accept)
@@ -310,6 +318,9 @@ class MilkyApplication(QObject):
         dialog.binding_requested.connect(self.binding.request_from_settings)
         dialog.language_changed.connect(self._on_language_changed)
         dialog.speech_preview_requested.connect(self.speech.preview)
+        dialog.update_requested.connect(self.updates.check)
+        dialog.install_update_requested.connect(self.updates.download)
+        dialog.set_update_state(*self._update_view)
         dialog.finished.connect(self._on_settings_closed)
         self._settings = dialog
         dialog.set_binding_status(self.binding.state, self.binding.room, self.binding.application_id)
@@ -318,6 +329,28 @@ class MilkyApplication(QObject):
         dialog.raise_()
         dialog.activateWindow()
         return dialog
+
+    def _confirm_updated_startup(self) -> None:
+        if confirm_updated_startup():
+            self._on_update_changed("error", {"code": "rollback"})
+            self.overlay.show_toast(tr("update.error_rollback"), 8000)
+
+    def _on_update_changed(self, state: str, data: dict) -> None:
+        if self._quitting:
+            return
+        if state == "restart":
+            self.quit()
+            return
+
+        version = data.get("tag") or data.get("version", "")
+        size = data.get("size", 0)
+        percent = min(100, data.get("received", 0) * 100 // size) if size else -1
+        if state == "cancelled":
+            state = "idle"
+        detail = "update.error_" + data["code"] if state == "error" and data.get("code") else ""
+        self._update_view = state, version, percent, detail
+        if self._settings is not None:
+            self._settings.set_update_state(*self._update_view)
 
     def _on_settings_closed(self, _result: int) -> None:
         self._settings = None
@@ -606,6 +639,7 @@ class MilkyApplication(QObject):
         if self._quitting:
             return
         self._quitting = True
+        self.updates.close()
         self.explanations.close()
         self.speech.clear()
         self.binding.cancel()

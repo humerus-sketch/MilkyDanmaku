@@ -6,10 +6,12 @@ MilkyDanmaku 是连接 DMJ 后端的 Windows 弹幕客户端。主播浮窗和 O
 
 ## 连接直播间
 
-1. 在 Windows 测试版的 Assets 中下载文件名含 `windows-x64-test` 的 ZIP，完整解压后运行 `MilkyDanmaku.exe`。[下载测试版](https://github.com/humerus-sketch/MilkyDanmaku/releases)
+1. 在最新正式版的 Assets 中下载文件名以 `-windows-x64.zip` 结尾的压缩包，完整解压后运行 `MilkyDanmaku.exe`。[下载 Windows 正式版](https://github.com/humerus-sketch/MilkyDanmaku/releases/latest)
 2. 进入「设置 → 连接 → DMJ 连接」。测试环境的默认地址为 `ws://vnpayapi.yldyd.xyz/dmj/v1/events`。
 3. 在「主播房间申请」填写正式房号和主播身份码，点击「提交申请」。客户端会显示申请 ID，获批且令牌就绪后自动连接，重启后继续查询已申请的房间。已有接收令牌的用户也可在「手动接收令牌」中粘贴并点击「保存并连接」。
 4. 「DMJ 已连接，B 站上游在线」表示服务已经连上该房间的上游。主播是否开播由单独的开播、下播事件表示。
+
+从 1.8.8 起，进入「设置 → 关于 → 检查更新」可以直接下载并安装后续的 Windows 正式版和测试版。
 
 ## 页面与 OBS
 

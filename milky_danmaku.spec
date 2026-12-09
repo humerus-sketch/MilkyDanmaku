@@ -56,6 +56,7 @@ excludes = [
 
 datas = [
     (str(ROOT / "assets/dmj-page.js"), "assets"),
+    (str(ROOT / "assets/windows-update.ps1"), "assets"),
     (str(ROOT / "assets/dmj-sections.js"), "assets"),
     (str(ROOT / "assets/dmj-effects.js"), "assets"),
     (str(ROOT / "assets/dmj-locale.js"), "assets"),

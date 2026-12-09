@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -125,6 +126,8 @@ class SettingsDialog(QDialog):
     feed_test_finished = Signal(int, bool, str, object)
     language_changed = Signal(str)
     speech_preview_requested = Signal()
+    update_requested = Signal()
+    install_update_requested = Signal()
 
     def __init__(
         self,
@@ -136,6 +139,7 @@ class SettingsDialog(QDialog):
         self.cfg = cfg.clone()
         self._store = store
         self._current_tab = 0
+        self._update_state = ("idle", "", -1, "")
         self._google_key_state = ""
         self._dmj_status_text = ""
         self._binding_state = ("idle", "", "")
@@ -768,7 +772,21 @@ class SettingsDialog(QDialog):
         form.addRow(header)
 
         form.addRow(tr("about.author"), QLabel(tr("about.author_value")))
-        form.addRow(tr("about.version"), QLabel(__version__))
+        update_box = QWidget()
+        update_layout = QVBoxLayout(update_box)
+        update_layout.setContentsMargins(0, 0, 0, 0)
+        self.update_button = QPushButton()
+        self.update_button.clicked.connect(self._update_clicked)
+        update_layout.addWidget(self.update_button, 0, Qt.AlignLeft)
+        self.update_status = QLabel()
+        self.update_status.setTextFormat(Qt.PlainText)
+        self.update_status.setWordWrap(True)
+        update_layout.addWidget(self.update_status)
+        self.update_progress = QProgressBar()
+        self.update_progress.setAccessibleName(tr("update.progress"))
+        update_layout.addWidget(self.update_progress)
+        form.addRow(tr("update.title"), update_box)
+        self.set_update_state(*self._update_state)
         desc = QLabel(tr("about.desc"))
         desc.setWordWrap(True)
         form.addRow("", desc)
@@ -787,6 +805,39 @@ class SettingsDialog(QDialog):
     # ==================================================================
     # 交互
     # ==================================================================
+    def set_update_state(self, state: str, version: str = "", progress: int = -1, detail: str = "") -> None:
+        self._update_state = (state, version, progress, detail)
+        self.update_button.setText(tr("update.download_restart" if state == "available" else "update.check"))
+        self.update_button.setEnabled(state in ("idle", "current", "available", "unavailable", "error"))
+        message = tr("update." + state, version=version) if state != "idle" else ""
+        if state == "error" and detail:
+            message = tr(detail)
+        self.update_status.setText(message)
+        self.update_status.setVisible(bool(message))
+        self.update_progress.setVisible(state == "downloading")
+        if state == "downloading":
+            self.update_progress.setRange(0, 100 if progress >= 0 else 0)
+            if progress >= 0:
+                self.update_progress.setValue(min(progress, 100))
+
+    def _update_clicked(self) -> None:
+        state, version, _, _ = self._update_state
+        if state != "available":
+            self.update_requested.emit()
+            return
+        prompt = QMessageBox(self)
+        prompt.setWindowTitle(tr("update.title"))
+        prompt.setIcon(QMessageBox.Icon.Question)
+        prompt.setTextFormat(Qt.PlainText)
+        prompt.setText(tr("update.confirm", version=version))
+        start = prompt.addButton(tr("update.download_restart"), QMessageBox.ButtonRole.AcceptRole)
+        cancel = prompt.addButton(tr("btn.cancel"), QMessageBox.ButtonRole.RejectRole)
+        prompt.setDefaultButton(cancel)
+        prompt.setEscapeButton(cancel)
+        prompt.exec()
+        if prompt.clickedButton() is start and self._update_state[:2] == (state, version):
+            self.install_update_requested.emit()
+
     def _on_language_changed(self, _index: int) -> None:
         lang = self.lang_combo.currentData()
         if lang not in (LANG_ZH, LANG_JA) or lang == get_language():

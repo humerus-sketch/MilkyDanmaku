@@ -2,6 +2,15 @@ name: Windows test build
 
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel for a successful main build
+        type: choice
+        required: true
+        default: prerelease
+        options:
+          - prerelease
+          - stable
 
 permissions:
   contents: read
@@ -33,6 +42,8 @@ jobs:
 
       - name: Check packaged files
         id: bundle
+        env:
+          RELEASE_CHANNEL: ${{ inputs.channel }}
         shell: pwsh
         run: |
           $root = 'dist/MilkyDanmaku'
@@ -41,6 +52,7 @@ jobs:
             '_internal/python313.dll',
             '_internal/assets/icon.png',
             '_internal/assets/dmj-page.js',
+            '_internal/assets/windows-update.ps1',
             '_internal/assets/dmj-sections.js',
             '_internal/assets/dmj-effects.js',
             '_internal/assets/dmj-locale.js',
@@ -83,7 +95,31 @@ jobs:
 
           $version = (Select-String -LiteralPath 'app/__init__.py' -Pattern '^__version__\s*=\s*"([0-9.]+)"').Matches[0].Groups[1].Value
           $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-          "artifact=MilkyDanmaku-$version-windows-x64-test-$shortSha" >> $env:GITHUB_OUTPUT
+          switch ($env:RELEASE_CHANNEL) {
+            'stable' {
+              $tag = "v$version"
+              $artifact = "MilkyDanmaku-$version-windows-x64-stable-$shortSha"
+            }
+            'prerelease' {
+              $tag = "v$version-test-$shortSha"
+              $artifact = "MilkyDanmaku-$version-windows-x64-test-$shortSha"
+            }
+            default { throw "Unknown Windows release channel" }
+          }
+          $identity = [ordered]@{
+            version = $version
+            sha = $env:GITHUB_SHA
+            tag = $tag
+            build_number = [long]$env:GITHUB_RUN_NUMBER
+          }
+          $identity | ConvertTo-Json -Compress | Set-Content -LiteralPath "$root/_internal/update-build.json" -Encoding utf8NoBOM
+          "artifact=$artifact" >> $env:GITHUB_OUTPUT
+
+      - name: Check release selection, archive integrity and Windows update controls
+        run: python tools/check_client_updates.py
+
+      - name: Verify Windows update and rollback in a disposable installation
+        run: python tools/check_update_switch.py
 
       - name: Check offline Japanese synthesis from the packaged Windows client
         run: python tools/check_bundled_voice.py dist/MilkyDanmaku/MilkyDanmaku.exe

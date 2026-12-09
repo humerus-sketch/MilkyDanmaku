@@ -1,4 +1,4 @@
-name: Publish Windows pre-release
+name: Publish Windows release
 
 on:
   workflow_run:
@@ -52,31 +52,67 @@ jobs:
           artifact=$(gh api "$api/runs/$BUILD_RUN/artifacts" |
             jq -ce '[.artifacts[] | select(.expired == false)] | select(length == 1) | .[0]')
           name=$(jq -er .name <<< "$artifact")
-          [[ "$name" =~ ^MilkyDanmaku-([0-9]+\.[0-9]+\.[0-9]+)-windows-x64-test-(${sha:0:7})$ ]]
-          tag="v${BASH_REMATCH[1]}-test-${BASH_REMATCH[2]}"
+          [[ "$name" =~ ^MilkyDanmaku-([0-9]+\.[0-9]+\.[0-9]+)-windows-x64-(test|stable)-(${sha:0:7})$ ]]
+          version=${BASH_REMATCH[1]}
+          channel=${BASH_REMATCH[2]}
+          if [[ "$channel" == stable ]]; then
+            tag="v$version"
+            file="MilkyDanmaku-$version-windows-x64.zip"
+          else
+            tag="v$version-test-${sha:0:7}"
+            file="$name.zip"
+          fi
           digest=$(jq -er .digest <<< "$artifact")
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           id=$(jq -er .id <<< "$artifact")
-          gh api "$api/artifacts/$id/zip" > "$name.zip"
-          printf '%s  %s\n' "${digest#sha256:}" "$name.zip" | sha256sum --check
-          printf 'sha=%s\ntag=%s\nfile=%s.zip\ndigest=%s\n' "$sha" "$tag" "$name" "$digest" >> "$GITHUB_OUTPUT"
+          gh api "$api/artifacts/$id/zip" > "$file"
+          printf '%s  %s\n' "${digest#sha256:}" "$file" | sha256sum --check
+          printf 'sha=%s\ntag=%s\nfile=%s\ndigest=%s\nchannel=%s\n' "$sha" "$tag" "$file" "$digest" "$channel" >> "$GITHUB_OUTPUT"
+          build_number=$(jq -er '.run_number | select(type == "number" and . > 0)' <<< "$run")
+          printf 'build_number=%s\n' "$build_number" >> "$GITHUB_OUTPUT"
 
-      - name: Attach the verified ZIP and publish the pre-release
+      - name: Attach the verified ZIP and publish the requested release
         shell: bash
         env:
           SHA: ${{ steps.bundle.outputs.sha }}
           TAG: ${{ steps.bundle.outputs.tag }}
           ZIP: ${{ steps.bundle.outputs.file }}
           DIGEST: ${{ steps.bundle.outputs.digest }}
+          CHANNEL: ${{ steps.bundle.outputs.channel }}
+          BUILD_NUMBER: ${{ steps.bundle.outputs.build_number }}
         run: |
           set -euo pipefail
+          if [[ "$CHANNEL" == stable ]]; then
+            prerelease=false
+            latest=true
+            title="MilkyDanmaku $TAG"
+            description="Windows x64 正式版。"
+          else
+            prerelease=true
+            latest=false
+            title="MilkyDanmaku Windows x64 测试版 (${SHA:0:7})"
+            description="Windows x64 便携测试版。"
+          fi
+          notes=$(printf '%s完整解压 ZIP 后运行 MilkyDanmaku.exe。[Windows 构建、更新和回退验证](https://github.com/%s/actions/runs/%s)\n\n<!-- MilkyDanmaku-Windows-Build: %s -->' \
+            "$description" "$GH_REPO" "$BUILD_RUN" "$BUILD_NUMBER")
+          # GitHub ignores --target when a tag already exists. Check the immutable ref itself.
+          git_api="repos/$GH_REPO/git"
+          refs=$(gh api "$git_api/matching-refs/tags/$TAG")
+          if ! jq -e --arg ref "refs/tags/$TAG" 'any(.[]; .ref == $ref)' <<< "$refs" >/dev/null; then
+            gh api --method POST "$git_api/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" >/dev/null
+          fi
+          object=$(gh api "$git_api/ref/tags/$TAG" --jq .object)
+          while [[ $(jq -r .type <<< "$object") == tag ]]; do
+            oid=$(jq -er .sha <<< "$object")
+            object=$(gh api "$git_api/tags/$oid" --jq .object)
+          done
+          jq -e --arg sha "$SHA" '.type == "commit" and .sha == $sha' <<< "$object" >/dev/null
           if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --prerelease --target "$SHA" \
-              --title "MilkyDanmaku Windows x64 测试版 (${SHA:0:7})" \
-              --notes "Windows x64 便携测试包。解压完整 ZIP 后运行 MilkyDanmaku.exe。[Windows 构建与双窗验证](https://github.com/$GH_REPO/actions/runs/$BUILD_RUN)"
+            gh release create "$TAG" --draft --verify-tag --prerelease="$prerelease" --target "$SHA" \
+              --title "$title" --notes "$notes"
           fi
           release=$(gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets)
-          jq -e --arg sha "$SHA" '.isPrerelease and .targetCommitish == $sha' <<< "$release" >/dev/null
+          jq -e --argjson pre "$prerelease" --arg sha "$SHA" '.isPrerelease == $pre and .targetCommitish == $sha' <<< "$release" >/dev/null
           if ! jq -e --arg file "$ZIP" '.assets[] | select(.name == $file)' <<< "$release" >/dev/null; then
             jq -e .isDraft <<< "$release" >/dev/null
             gh release upload "$TAG" "$ZIP"
@@ -84,6 +120,6 @@ jobs:
           gh release view "$TAG" --json assets | jq -e --arg file "$ZIP" --arg digest "$DIGEST" \
             '.assets[] | select(.name == $file and .state == "uploaded" and .digest == $digest)' >/dev/null
           if jq -e .isDraft <<< "$release" >/dev/null; then
-            gh release edit "$TAG" --draft=false --prerelease --latest=false
+            gh release edit "$TAG" --draft=false --prerelease="$prerelease" --latest="$latest"
           fi
           gh release view "$TAG" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

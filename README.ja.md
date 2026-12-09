@@ -6,10 +6,12 @@ MilkyDanmaku は DMJ バックエンドに接続する Windows 用コメント�
 
 ## ライブ配信に接続する
 
-1. Windows テスト版の Assets から、ファイル名に `windows-x64-test` が入った ZIP をダウンロードします。すべて展開して `MilkyDanmaku.exe` を起動してください。[テスト版をダウンロード](https://github.com/humerus-sketch/MilkyDanmaku/releases)
+1. 最新の正式版の Assets から、ファイル名が `-windows-x64.zip` で終わる ZIP をダウンロードします。すべて展開して `MilkyDanmaku.exe` を起動してください。[Windows 正式版をダウンロード](https://github.com/humerus-sketch/MilkyDanmaku/releases/latest)
 2. 「設定 → 接続 → DMJ 接続」を開きます。テスト環境の既定アドレスは `ws://vnpayapi.yldyd.xyz/dmj/v1/events` です。
 3. 「配信ルームの利用申請」に正式なルーム ID と配信者の認証コードを入力して「申請する」を押します。申請 ID が表示され、承認後に受信用トークンが届くと自動接続します。再起動後も申請したルームの確認を続けます。受信用トークンをお持ちの場合は「受信用トークンで接続」から「保存して接続」も選べます。
 4. 「DMJ に接続済み。Bilibili の上流はオンラインです」は、DMJ サーバーと Bilibili の接続状態を表します。配信の開始と終了は別のイベントとして届きます。
+
+1.8.8 以降は「設定 → 情報 → 更新を確認」から、新しい Windows 版やテスト版をアプリ内でインストールできます。
 
 ## プリセットと OBS
 
